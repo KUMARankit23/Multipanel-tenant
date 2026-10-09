@@ -1,0 +1,18 @@
+{
+  "name": "loan-platform",
+  "version": "1.0.0",
+  "description": "One Super Admin controls everything. Each company runs completely isolated — its own database, its own API instance, its own frontend.",
+  "main": "setup.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "dotenv": "^18.0.5",
+    "pg": "^8.23.1"
+  }
+}
