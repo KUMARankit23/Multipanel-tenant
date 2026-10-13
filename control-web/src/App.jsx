@@ -4,6 +4,7 @@ import Layout from './components/Layout';
 import Dashboard from './pages/Dashboard';
 import Companies from './pages/Companies';
 import AuditLog from './pages/AuditLog';
+import CompanyEmployees from './pages/CompanyEmployees';
 
 function PrivateRoute({ children }) {
   return localStorage.getItem('admin_token') ? children : <Navigate to="/login" replace />;
@@ -18,6 +19,7 @@ export default function App() {
           <Route index element={<Navigate to="/dashboard" replace />} />
           <Route path="dashboard" element={<Dashboard />} />
           <Route path="companies" element={<Companies />} />
+          <Route path="employees" element={<CompanyEmployees />} />
           <Route path="audit" element={<AuditLog />} />
         </Route>
       </Routes>

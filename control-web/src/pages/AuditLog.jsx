@@ -12,12 +12,13 @@ const ACTION_MAP = {
 export default function AuditLog() {
   const [logs, setLogs] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({ action: '', from: '', to: '' });
+  const [filters, setFilters] = useState({ company: '', action: '', from: '', to: '' });
   const [exportNotice, setExportNotice] = useState(false);
 
   function load() {
     setLoading(true);
     const p = new URLSearchParams();
+    if (filters.company) p.append('company', filters.company);
     if (filters.action) p.append('action', filters.action);
     if (filters.from)   p.append('from', filters.from);
     if (filters.to)     p.append('to', filters.to);
@@ -77,7 +78,23 @@ export default function AuditLog() {
       <div className="px-6 lg:px-8 py-6 space-y-6">
         {/* Filter Controls Strip */}
         <div className="bg-surface-white rounded-xl border border-grey-300/80 p-4 shadow-sm">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
+            <div>
+              <label className="block font-label-field text-ink-900 text-[11px] mb-1 font-semibold uppercase">
+                Filter by Company
+              </label>
+              <select
+                className="w-full px-3 py-1.5 bg-grey-100/60 border border-grey-300 rounded-lg text-xs text-ink-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+                value={filters.company || ''}
+                onChange={(e) => setFilters((f) => ({ ...f, company: e.target.value }))}
+              >
+                <option value="">All Companies</option>
+                <option value="co1">Company One (co1)</option>
+                <option value="co2">Company Two (co2)</option>
+                <option value="co3">Company Three (co3)</option>
+                <option value="co4">Company Four (co4)</option>
+              </select>
+            </div>
             <div>
               <label className="block font-label-field text-ink-900 text-[11px] mb-1 font-semibold uppercase">
                 Filter Action
@@ -120,7 +137,7 @@ export default function AuditLog() {
               </button>
               <button
                 onClick={() => {
-                  setFilters({ action: '', from: '', to: '' });
+                  setFilters({ company: '', action: '', from: '', to: '' });
                   setTimeout(load, 0);
                 }}
                 className="px-3 py-2 border border-grey-300 hover:bg-grey-100 rounded-lg font-label-field text-xs text-grey-600 transition-colors cursor-pointer"

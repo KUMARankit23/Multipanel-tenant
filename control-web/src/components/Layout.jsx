@@ -4,6 +4,7 @@ import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 const NAV = [
   { to: '/dashboard', icon: 'shield_person', label: 'Platform Tenants', tag: 'Super Admin Control' },
   { to: '/companies', icon: 'add_business',  label: 'Tenant Provisioning', tag: 'Super Admin Control' },
+  { to: '/employees', icon: 'groups',        label: 'Borrowers & Loans', tag: 'Super Admin Control' },
   { to: '/audit',     icon: 'policy',        label: 'Audit & Compliance',  tag: 'Super Admin Control' },
 ];
 
