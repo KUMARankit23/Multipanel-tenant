@@ -37,9 +37,14 @@ async function migrate() {
       )
     `);
 
+    // Drop old tables if they exist (with old schema)
+    await client.query(`DROP TABLE IF EXISTS application_status_history CASCADE`);
+    await client.query(`DROP TABLE IF EXISTS applications CASCADE`);
+    await client.query(`DROP TABLE IF EXISTS documents CASCADE`);
+
     // Loan applications
     await client.query(`
-      CREATE TABLE IF NOT EXISTS applications (
+      CREATE TABLE applications (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         company_id VARCHAR(100) NOT NULL,
         customer_id UUID NOT NULL REFERENCES customers(id),
@@ -58,7 +63,7 @@ async function migrate() {
 
     // Application status history — full trail of every status change
     await client.query(`
-      CREATE TABLE IF NOT EXISTS application_status_history (
+      CREATE TABLE application_status_history (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         company_id VARCHAR(100) NOT NULL,
         application_id UUID NOT NULL REFERENCES applications(id),
@@ -73,7 +78,7 @@ async function migrate() {
 
     // Documents uploaded against an application
     await client.query(`
-      CREATE TABLE IF NOT EXISTS documents (
+      CREATE TABLE documents (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         company_id VARCHAR(100) NOT NULL,
         application_id UUID NOT NULL REFERENCES applications(id),
