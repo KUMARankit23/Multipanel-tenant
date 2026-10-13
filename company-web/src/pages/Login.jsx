@@ -23,10 +23,15 @@ export default function Login() {
     e.preventDefault(); setError(''); setLoading(true);
     try {
       const { data } = await api.post('/api/auth/login', form);
-      localStorage.setItem('token', data.token);
-      localStorage.setItem('user', JSON.stringify(data.user));
-      navigate('/dashboard');
-    } catch (err) { setError(err.response?.data?.error || 'Invalid credentials'); }
+      const payload = data.data || data;
+      if (payload.token) {
+        localStorage.setItem('token', payload.token);
+        localStorage.setItem('user', JSON.stringify(payload.user || {}));
+        navigate('/dashboard');
+      } else {
+        setError('Login failed: Missing token in response');
+      }
+    } catch (err) { setError(err.response?.data?.error || err.response?.data?.message || 'Invalid credentials'); }
     finally { setLoading(false); }
   }
 

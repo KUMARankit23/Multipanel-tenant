@@ -100,7 +100,7 @@ async function seed() {
     await pool.query(
       `INSERT INTO application_status_history (company_id, application_id, from_status, to_status, changed_by_role)
        VALUES ($1,$2,$3,$4,$5)`,
-      [COMPANY_ID, appId, null, app.status, 'system']
+      [COMPANY_ID, appId, null, app.status, 'officer']
     );
 
     console.log(`  ✓ ${app.status.padEnd(20)} ₹${app.amount.toLocaleString()} - ${app.purpose}`);

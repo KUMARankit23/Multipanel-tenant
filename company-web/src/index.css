@@ -1,1 +1,155 @@
 @import "tailwindcss";
+
+@theme {
+  --color-navy-950: #082B52;
+  --color-navy-900: #0B3768;
+  --color-blue-700: #075BA8;
+  --color-blue-600: #1476C9;
+  --color-blue-100: #EAF3FC;
+  --color-cyan-500: #20A4C7;
+  --color-grey-100: #F4F7FA;
+  --color-grey-300: #D9E2EC;
+  --color-grey-600: #66758A;
+  --color-ink-900: #172B4D;
+  --color-ink-700: #344563;
+  --color-surface-white: #FFFFFF;
+  --color-success-text: #16835D;
+  --color-success-fill: #E8F6EF;
+  --color-warning-text: #A96308;
+  --color-warning-fill: #FFF4DF;
+  --color-danger-text: #C83742;
+  --color-danger-fill: #FDECEE;
+  --color-info-text: #1A68A8;
+  --color-info-fill: #EAF3FC;
+  --color-primary: #004380;
+  --color-primary-container: #075ba8;
+  --color-secondary-container: #b1cdfd;
+  --color-on-primary: #ffffff;
+  --color-on-surface: #0d1c2e;
+  --color-outline-variant: #c2c6d3;
+  --color-outline: #727782;
+  --color-surface: #f8f9ff;
+  --color-surface-dim: #ccdbf3;
+  --color-surface-container: #e5eeff;
+  --color-surface-container-high: #dce9ff;
+  --color-surface-container-highest: #d4e4fc;
+  --color-surface-container-low: #eff4ff;
+  --color-surface-container-lowest: #ffffff;
+
+  --spacing-margin: 2rem;
+  --spacing-gutter: 1.5rem;
+  --spacing-space-xs: 0.25rem;
+  --spacing-space-sm: 0.5rem;
+  --spacing-space-md: 1rem;
+  --spacing-space-lg: 1.5rem;
+  --spacing-space-xl: 2.5rem;
+
+  --font-inter: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+@layer base {
+  body {
+    font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    background-color: #F4F7FA;
+    color: #172B4D;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* Material Symbols sizing helper */
+.material-symbols-outlined {
+  font-family: 'Material Symbols Outlined';
+  font-weight: normal;
+  font-style: normal;
+  display: inline-block;
+  line-height: 1;
+  text-transform: none;
+  letter-spacing: normal;
+  word-wrap: normal;
+  white-space: nowrap;
+  direction: ltr;
+  font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Tabular figures for financial numbers & amounts */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Stitch typographic hierarchy utilities */
+.font-display-kpi {
+  font-family: 'Inter', sans-serif;
+  font-size: 36px;
+  line-height: 44px;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-headline-lg {
+  font-family: 'Inter', sans-serif;
+  font-size: 30px;
+  line-height: 38px;
+  letter-spacing: -0.015em;
+  font-weight: 600;
+}
+
+.font-headline-md {
+  font-family: 'Inter', sans-serif;
+  font-size: 20px;
+  line-height: 28px;
+  letter-spacing: -0.01em;
+  font-weight: 600;
+}
+
+.font-title-sm {
+  font-family: 'Inter', sans-serif;
+  font-size: 16px;
+  line-height: 24px;
+  letter-spacing: 0em;
+  font-weight: 600;
+}
+
+.font-body-default {
+  font-family: 'Inter', sans-serif;
+  font-size: 15px;
+  line-height: 22px;
+  letter-spacing: 0em;
+  font-weight: 400;
+}
+
+.font-body-dense {
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0em;
+  font-weight: 400;
+}
+
+.font-table-cell-bold {
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0em;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.font-label-field {
+  font-family: 'Inter', sans-serif;
+  font-size: 13px;
+  line-height: 18px;
+  letter-spacing: 0em;
+  font-weight: 500;
+}
+
+.font-label-meta {
+  font-family: 'Inter', sans-serif;
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 0.06em;
+  font-weight: 600;
+  text-transform: uppercase;
+}
