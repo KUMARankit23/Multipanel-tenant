@@ -17,7 +17,6 @@ export default function Login() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const navigate = useNavigate();
-  const companyName = import.meta.env.VITE_COMPANY_NAME || 'Corporate Loan Portal';
 
   async function handleSubmit(e) {
     e.preventDefault(); setError(''); setLoading(true);
@@ -43,10 +42,10 @@ export default function Login() {
       <div className="hidden lg:flex flex-1 flex-col justify-center items-center p-16 text-white">
         <div className="max-w-md">
           <div className="flex items-center gap-3 mb-10">
-            <div className="w-12 h-12 bg-sky-500 rounded-2xl flex items-center justify-center text-2xl shadow-lg shadow-sky-500/40">🏦</div>
+            <div className="w-12 h-12 bg-sky-500 rounded-2xl flex items-center justify-center text-2xl shadow-lg shadow-sky-500/40">💰</div>
             <div>
-              <h1 className="text-2xl font-bold">{companyName}</h1>
-              <p className="text-slate-400 text-sm">Employee Loan Portal</p>
+              <h1 className="text-2xl font-bold">Indi Rupee</h1>
+              <p className="text-slate-400 text-sm">Employee Loan Platform</p>
             </div>
           </div>
           <h2 className="text-3xl font-bold mb-3">Your Company, Your Loans</h2>
@@ -75,9 +74,9 @@ export default function Login() {
       <div className="w-full lg:w-[460px] bg-white flex items-center justify-center p-10 flex-shrink-0">
         <div className="w-full max-w-sm">
           <div className="mb-7">
-            <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">{companyName}</div>
+            <div className="text-xs font-semibold text-slate-400 uppercase tracking-wider mb-3">Indi Rupee Employee Platform</div>
             <h2 className="text-2xl font-bold text-slate-900">Sign In</h2>
-            <p className="text-slate-500 text-sm mt-1">Access your loan account</p>
+            <p className="text-slate-500 text-sm mt-1">Access your employee loan account</p>
           </div>
 
           {/* Toggle */}
@@ -138,7 +137,7 @@ export default function Login() {
 
           <div className="mt-4 p-3 bg-indigo-50 rounded-lg border border-indigo-200">
             <p className="text-xs text-indigo-700">
-              Super Admin? <a href="http://localhost:3000" target="_blank" className="font-semibold underline">Admin Panel →</a>
+              Super Admin? <a href="http://localhost:3000" target="_blank" rel="noopener noreferrer" className="font-semibold underline">Admin Panel →</a>
             </p>
           </div>
         </div>

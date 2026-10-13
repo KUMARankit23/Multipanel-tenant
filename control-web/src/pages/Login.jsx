@@ -46,9 +46,9 @@ export default function Login() {
             <span className="material-symbols-outlined text-[24px]">account_balance</span>
           </div>
           <div>
-            <h1 className="font-title-sm text-surface-white font-bold leading-tight">Bharat Bank</h1>
+            <h1 className="font-title-sm text-surface-white font-bold leading-tight">Indi Rupee</h1>
             <p className="font-label-meta text-outline-variant uppercase text-[10px] tracking-wider">
-              Syndication OS &bull; Control Plane
+              Loan Platform &bull; Control Plane
             </p>
           </div>
         </div>
@@ -61,10 +61,10 @@ export default function Login() {
           </div>
 
           <h2 className="font-headline-lg text-surface-white text-3xl font-bold tracking-tight mb-3">
-            Multi-Tenant Loan Syndication Control Plane
+            Employee Loan Management Platform
           </h2>
           <p className="font-body-default text-outline-variant mb-8 text-sm">
-            Institutional loan origination, corporate balance sheet syndication, and partitioned database isolation.
+            Centralized super admin control plane for managing corporate partner companies and employee loan applications.
           </p>
 
           <div className="space-y-3.5">

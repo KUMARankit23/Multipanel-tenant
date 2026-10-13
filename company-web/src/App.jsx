@@ -44,6 +44,7 @@ export default function App() {
           <Route path="applications" element={<Applications />} />
           <Route path="applications/new" element={<PrivateRoute><NewApplication /></PrivateRoute>} />
           <Route path="applications/:id" element={<ApplicationDetail />} />
+          <Route path="employees" element={<StaffRoute><Employees /></StaffRoute>} />
           <Route path="users" element={<StaffRoute><Users /></StaffRoute>} />
           <Route path="reports" element={<StaffRoute><Reports /></StaffRoute>} />
           <Route path="audit" element={<AdminRoute><AuditLog /></AdminRoute>} />

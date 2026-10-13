@@ -464,12 +464,20 @@ export default function Companies() {
 
                       <div className="flex items-center gap-2">
                         {c.status === 'active' ? (
-                          <button
-                            onClick={() => suspend(c.id)}
-                            className="text-xs px-3 py-1.5 bg-danger-fill hover:bg-danger-text hover:text-surface-white text-danger-text border border-danger-text/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors cursor-pointer"
-                          >
-                            Suspend Pod
-                          </button>
+                          <>
+                            <button
+                              onClick={() => {/* TODO: implement edit modal */}}
+                              className="text-xs px-3 py-1.5 bg-blue-100 hover:bg-blue-700 hover:text-surface-white text-blue-700 border border-blue-700/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors cursor-pointer"
+                            >
+                              Edit Company
+                            </button>
+                            <button
+                              onClick={() => suspend(c.id)}
+                              className="text-xs px-3 py-1.5 bg-danger-fill hover:bg-danger-text hover:text-surface-white text-danger-text border border-danger-text/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors cursor-pointer"
+                            >
+                              Suspend Pod
+                            </button>
+                          </>
                         ) : (
                           <button
                             onClick={() => resume(c.id)}

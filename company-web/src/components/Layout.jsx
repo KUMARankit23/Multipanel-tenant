@@ -13,7 +13,7 @@ export default function Layout() {
   }
   const isStaff = ['company_admin', 'manager', 'officer', 'viewer'].includes(user.role);
   const isAdmin = user.role === 'company_admin';
-  const companyName = import.meta.env.VITE_COMPANY_NAME || 'Bharat Enterprise Partner';
+  const companyName = import.meta.env.VITE_COMPANY_NAME || 'Indi Rupee Loans';
   const initials = user.name?.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2) || 'US';
 
   const NAV = [
@@ -141,8 +141,8 @@ export default function Layout() {
         <header className="fixed top-0 left-64 right-0 h-16 bg-surface-white border-b border-grey-300 z-40 flex items-center justify-between px-gutter shadow-[0_1px_8px_rgba(8,43,82,0.04)]">
           <div className="flex items-center gap-space-md">
             <div className="flex items-center gap-2">
-              <span className="font-headline-md text-ink-900 font-bold">{companyName}</span>
-              <span className="text-grey-600 text-xs px-2 py-0.5 rounded bg-grey-100 font-mono">Tenant Portal</span>
+              <span className="font-headline-md text-ink-900 font-bold">Indi Rupee Loans</span>
+              <span className="text-grey-600 text-xs px-2 py-0.5 rounded bg-grey-100 font-mono">Employee Portal</span>
             </div>
             <div className="h-5 w-px bg-grey-300" />
             <div className="flex items-center gap-space-sm">

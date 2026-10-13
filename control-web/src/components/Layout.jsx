@@ -53,8 +53,8 @@ export default function Layout() {
                 <span className="material-symbols-outlined text-[20px]">account_balance</span>
               </div>
               <div className="flex flex-col">
-                <span className="font-title-sm text-surface-white leading-none">Bharat Bank</span>
-                <span className="font-label-meta text-outline-variant uppercase tracking-wider mt-0.5">Syndication OS</span>
+                <span className="font-title-sm text-surface-white leading-none">Indi Rupee</span>
+                <span className="font-label-meta text-outline-variant uppercase tracking-wider mt-0.5">Loan Platform</span>
               </div>
             </div>
           </div>
@@ -133,7 +133,7 @@ export default function Layout() {
         <header className="fixed top-0 left-64 right-0 h-16 bg-surface-white border-b border-grey-300 z-40 flex items-center justify-between px-gutter shadow-[0_1px_8px_rgba(8,43,82,0.04)]">
           <div className="flex items-center gap-space-md">
             <div className="flex items-center gap-2">
-              <span className="font-headline-md text-ink-900 font-bold">Bharat Bank</span>
+              <span className="font-headline-md text-ink-900 font-bold">Indi Rupee</span>
               <span className="text-grey-600 text-xs px-2 py-0.5 rounded bg-grey-100 font-mono">v1.0.0</span>
             </div>
             <div className="h-5 w-px bg-grey-300" />
