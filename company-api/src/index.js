@@ -12,6 +12,7 @@ const documentsRoutes = require('./routes/documents');
 const reportsRoutes = require('./routes/reports');
 const auditRoutes = require('./routes/audit');
 const employeesRoutes = require('./routes/employees');
+const loanApplicationsRoutes = require('./routes/loanApplications');
 
 const app = express();
 
@@ -29,6 +30,7 @@ app.use('/api/documents', documentsRoutes);
 app.use('/api/reports', reportsRoutes);
 app.use('/api/audit', auditRoutes);
 app.use('/api/employees', employeesRoutes);
+app.use('/api/loans', loanApplicationsRoutes);
 
 // Health endpoint
 app.get('/health', (req, res) => {
