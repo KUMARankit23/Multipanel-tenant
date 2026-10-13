@@ -52,10 +52,11 @@ router.get('/', async (req, res) => {
 
     res.json({
       status: 'success',
-      data: {
-        entries: result.rows,
+      data: result.rows,
+      metadata: {
         page: parseInt(page),
-        limit: parseInt(limit)
+        limit: parseInt(limit),
+        total: result.rows.length
       },
       timestamp: new Date().toISOString()
     });

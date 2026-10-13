@@ -300,10 +300,154 @@ function AddCompanyWizardModal({ onClose, onCreated }) {
   );
 }
 
+function EditCompanyModal({ company, onClose, onUpdated }) {
+  const [form, setForm] = useState({
+    name: company.name || '',
+    domain: company.domain || '',
+    admin_email: company.admin_email || '',
+    industry: company.industry || '',
+    contact_person: company.contact_person || '',
+  });
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function handleUpdate(e) {
+    e.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      await api.patch(`/api/companies/${company.id}`, form);
+      onUpdated();
+      onClose();
+    } catch (err) {
+      setError(err.response?.data?.error || 'Update failed. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 bg-navy-950/60 backdrop-blur-xs flex items-center justify-center z-50 p-4"
+      onClick={(e) => e.target === e.currentTarget && onClose()}
+    >
+      <div className="bg-surface-white rounded-2xl w-full max-w-xl shadow-2xl border border-grey-300 overflow-hidden animate-fade-in">
+        {/* Modal Header */}
+        <div className="bg-navy-950 text-surface-white px-6 py-4 flex items-center justify-between border-b border-navy-900">
+          <div className="flex items-center gap-3">
+            <div className="w-8 h-8 rounded bg-blue-700 flex items-center justify-center text-surface-white">
+              <span className="material-symbols-outlined text-[20px]">edit_note</span>
+            </div>
+            <div>
+              <h2 className="font-title-sm text-surface-white">Edit Company Cluster</h2>
+              <p className="font-label-meta text-outline-variant uppercase text-[10px]">
+                Update Partner Configuration
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="text-outline-variant hover:text-surface-white transition-colors p-1 rounded hover:bg-navy-900 cursor-pointer"
+          >
+            <span className="material-symbols-outlined text-[22px]">close</span>
+          </button>
+        </div>
+
+        <form onSubmit={handleUpdate} className="p-6 space-y-4">
+          {error && (
+            <div className="bg-danger-fill border border-danger-text/30 text-danger-text text-xs p-3 rounded-lg flex items-center gap-2">
+              <span className="material-symbols-outlined text-[18px]">error</span>
+              <span>{error}</span>
+            </div>
+          )}
+
+          <div>
+            <label className="block font-label-field text-ink-900 text-xs mb-1 font-semibold">
+              Company Name
+            </label>
+            <input
+              type="text"
+              value={form.name}
+              onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+              className="w-full px-3 py-2 bg-surface-white border border-grey-300 rounded-lg text-sm text-ink-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block font-label-field text-ink-900 text-xs mb-1 font-semibold">
+              Domain / FQDN
+            </label>
+            <input
+              type="text"
+              value={form.domain}
+              onChange={(e) => setForm((p) => ({ ...p, domain: e.target.value }))}
+              className="w-full px-3 py-2 bg-surface-white border border-grey-300 rounded-lg text-sm text-ink-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block font-label-field text-ink-900 text-xs mb-1 font-semibold">
+              Admin Email
+            </label>
+            <input
+              type="email"
+              value={form.admin_email}
+              onChange={(e) => setForm((p) => ({ ...p, admin_email: e.target.value }))}
+              className="w-full px-3 py-2 bg-surface-white border border-grey-300 rounded-lg text-sm text-ink-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block font-label-field text-ink-900 text-xs mb-1 font-semibold">
+              Industry
+            </label>
+            <input
+              type="text"
+              value={form.industry}
+              onChange={(e) => setForm((p) => ({ ...p, industry: e.target.value }))}
+              className="w-full px-3 py-2 bg-surface-white border border-grey-300 rounded-lg text-sm text-ink-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+            />
+          </div>
+
+          <div>
+            <label className="block font-label-field text-ink-900 text-xs mb-1 font-semibold">
+              Contact Person
+            </label>
+            <input
+              type="text"
+              value={form.contact_person}
+              onChange={(e) => setForm((p) => ({ ...p, contact_person: e.target.value }))}
+              className="w-full px-3 py-2 bg-surface-white border border-grey-300 rounded-lg text-sm text-ink-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
+            />
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="border border-grey-300 hover:bg-grey-100 text-ink-900 px-4 py-2 rounded-lg font-label-field text-xs font-semibold uppercase cursor-pointer"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={loading}
+              className="bg-blue-700 hover:bg-navy-900 text-surface-white px-5 py-2 rounded-lg font-label-field text-xs font-semibold uppercase tracking-wider transition-all shadow-sm disabled:opacity-50 cursor-pointer"
+            >
+              {loading ? 'Updating...' : 'Save Changes'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+}
+
 export default function Companies() {
   const [companies, setCompanies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [showModal, setShowModal] = useState(false);
+  const [editingCompany, setEditingCompany] = useState(null);
 
   function load() {
     setLoading(true);
@@ -358,6 +502,13 @@ export default function Companies() {
       </div>
 
       {showModal && <AddCompanyWizardModal onClose={() => setShowModal(false)} onCreated={load} />}
+      {editingCompany && (
+        <EditCompanyModal
+          company={editingCompany}
+          onClose={() => setEditingCompany(null)}
+          onUpdated={load}
+        />
+      )}
 
       <div className="px-6 lg:px-8 py-6 space-y-6">
         {/* Metric Overview Row */}
@@ -466,7 +617,7 @@ export default function Companies() {
                         {c.status === 'active' ? (
                           <>
                             <button
-                              onClick={() => {/* TODO: implement edit modal */}}
+                              onClick={() => setEditingCompany(c)}
                               className="text-xs px-3 py-1.5 bg-blue-100 hover:bg-blue-700 hover:text-surface-white text-blue-700 border border-blue-700/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors cursor-pointer"
                             >
                               Edit Company
