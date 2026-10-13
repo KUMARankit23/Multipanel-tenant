@@ -216,7 +216,7 @@ export default function CompanyEmployees() {
 
   function loadEmployees() {
     setLoading(true);
-    api.get(`/api/companies/${selectedCompany}/employees`)
+    api.get(`/api/employees/companies/${selectedCompany}`)
       .then((r) => setEmployees(Array.isArray(r.data) ? r.data : r.data.data || []))
       .catch((err) => {
         console.error('Error fetching employees:', err);
