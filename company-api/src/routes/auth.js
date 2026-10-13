@@ -63,23 +63,38 @@ router.post('/register', async (req, res) => {
 });
 
 // ============================================================
-// POST /api/auth/login — Employee or Corporate Admin login
+// POST /api/auth/login — Employee or Staff login
 // ============================================================
 router.post('/login', async (req, res) => {
-  const { email, password } = req.body;
+  const { email, password, user_type = 'customer' } = req.body;
   
   if (!email || !password) {
     return res.status(400).json({ error: 'email and password required' });
   }
 
   try {
-    const result = await pool.query(
-      `SELECT id, email, password_hash, full_name, role, status FROM users
-       WHERE email = $1 AND company_id = $2`,
-      [email.toLowerCase().trim(), COMPANY_ID]
-    );
+    let user, role;
 
-    const user = result.rows[0];
+    // Try staff first if user_type is 'staff'
+    if (user_type === 'staff') {
+      const r = await pool.query(
+        `SELECT id, email, password_hash, full_name, role, status FROM users
+         WHERE email = $1 AND company_id = $2`,
+        [email.toLowerCase().trim(), COMPANY_ID]
+      );
+      user = r.rows[0];
+      role = user?.role;
+    } else {
+      // Employee/customer login
+      const r = await pool.query(
+        `SELECT id, email, password_hash, full_name, status FROM customers
+         WHERE email = $1 AND company_id = $2`,
+        [email.toLowerCase().trim(), COMPANY_ID]
+      );
+      user = r.rows[0];
+      role = 'customer';
+    }
+
     if (!user || user.status !== 'active') {
       return res.status(401).json({ error: 'Invalid credentials' });
     }
@@ -92,7 +107,7 @@ router.post('/login', async (req, res) => {
     const token = issueToken({ 
       id: user.id, 
       email: user.email, 
-      role: user.role, 
+      role: role, 
       name: user.full_name 
     });
 
@@ -108,7 +123,7 @@ router.post('/login', async (req, res) => {
         id: user.id, 
         email: user.email, 
         name: user.full_name, 
-        role: user.role 
+        role: role 
       } 
     });
   } catch (err) {

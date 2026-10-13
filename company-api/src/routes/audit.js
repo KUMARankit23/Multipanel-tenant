@@ -3,7 +3,7 @@ const pool = require('../db/pool');
 const { requireAuth, requireRole, COMPANY_ID } = require('../middleware/tenant');
 
 const router = express.Router();
-router.use(requireAuth, requireRole('company_admin'));
+router.use(requireAuth, requireRole('company_admin', 'manager', 'officer', 'viewer'));
 
 // GET /api/audit — company admin views their own company's audit log
 router.get('/', async (req, res) => {
@@ -19,8 +19,8 @@ router.get('/', async (req, res) => {
     params.push(parseInt(limit), parseInt(offset));
 
     const result = await pool.query(
-      `SELECT id, actor_id, actor_role, action, resource_type, resource_id, detail, ip_address, created_at
-       FROM audit_log
+      `SELECT id, actor_id, actor_role, action, resource_type, resource_id, changes_json, created_at
+       FROM audit_logs
        WHERE ${conditions.join(' AND ')}
        ORDER BY created_at DESC
        LIMIT $${i++} OFFSET $${i++}`,
@@ -28,6 +28,7 @@ router.get('/', async (req, res) => {
     );
     res.json({ data: result.rows, page: parseInt(page), limit: parseInt(limit) });
   } catch (err) {
+    console.error(err);
     res.status(500).json({ error: 'Internal server error' });
   }
 });

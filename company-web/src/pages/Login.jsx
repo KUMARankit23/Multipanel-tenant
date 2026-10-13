@@ -3,13 +3,13 @@ import { useNavigate, Link } from 'react-router-dom';
 import api from '../api';
 
 const STAFF_CREDS  = [
-  { role: 'Company Admin', email: 'admin@company1.com',   pw: 'Admin@1234'   },
-  { role: 'Manager',       email: 'manager@company1.com', pw: 'Manager@1234' },
-  { role: 'Officer',       email: 'officer@company1.com', pw: 'Officer@1234' },
+  { role: 'Company Admin', email: 'admin@co1.com',   pw: 'Admin@1234'   },
+  { role: 'Manager',       email: 'manager@co1.com', pw: 'Manager@1234' },
+  { role: 'Officer',       email: 'officer@co1.com', pw: 'Officer@1234' },
 ];
 const EMP_CREDS = [
-  { name: 'Rahul Sharma',  email: 'rahul.sharma@company1.com', pw: 'Employee@1234' },
-  { name: 'Priya Patel',   email: 'priya.patel@company1.com',  pw: 'Employee@1234' },
+  { name: 'Rajesh Kumar',  email: 'rajesh.kumar@co1.com', pw: 'Employee@1234' },
+  { name: 'Priya Sharma',  email: 'priya.sharma@co1.com',  pw: 'Employee@1234' },
 ];
 
 export default function Login() {
@@ -99,7 +99,7 @@ export default function Login() {
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-1.5">Email</label>
               <input type="email" required value={form.email}
-                placeholder={isStaff ? 'admin@company1.com' : 'rahul.sharma@company1.com'}
+                placeholder={isStaff ? 'admin@co1.com' : 'rajesh.kumar@co1.com'}
                 onChange={e => setForm(f=>({...f,email:e.target.value}))}
                 className="w-full px-4 py-2.5 border border-slate-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-sky-500" />
             </div>
