@@ -8,14 +8,14 @@
 CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
 CREATE EXTENSION IF NOT EXISTS "pgcrypto";
 
--- Enum types for statuses — SIMPLIFIED FOR INDI RUPEE
-CREATE TYPE user_role AS ENUM ('corporate_admin', 'employee');
+-- Enum types for statuses
+CREATE TYPE user_role AS ENUM ('company_admin', 'manager', 'officer', 'viewer');
 CREATE TYPE user_status AS ENUM ('active', 'inactive', 'suspended');
-CREATE TYPE loan_status AS ENUM ('draft', 'submitted', 'approved', 'rejected', 'disbursed');
-CREATE TYPE document_type AS ENUM ('gov_id', 'salary_slip', 'employment_letter', 'bank_statement', 'other');
+CREATE TYPE document_type AS ENUM ('gov_id', 'paystub', 'employment_letter', 'tax_return', 'bank_statement', 'other');
+CREATE TYPE verification_status AS ENUM ('pending', 'verified', 'rejected');
 
 -- ============================================================
--- USERS TABLE - Corporate admins and employees
+-- USERS TABLE - Staff (admins, managers, officers, etc.)
 -- ============================================================
 CREATE TABLE IF NOT EXISTS users (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -23,59 +23,88 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(255) NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
   full_name VARCHAR(255) NOT NULL,
-  role user_role NOT NULL DEFAULT 'employee',
-  status user_status NOT NULL DEFAULT 'active',
+  role VARCHAR(50) NOT NULL DEFAULT 'officer',
+  status VARCHAR(20) NOT NULL DEFAULT 'active',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   UNIQUE(company_id, email)
 );
 
 -- ============================================================
--- LOANS TABLE - Simple loan tracking for Indi Rupee
+-- CUSTOMERS TABLE - Employees applying for loans
 -- ============================================================
-CREATE TABLE IF NOT EXISTS loans (
+CREATE TABLE IF NOT EXISTS customers (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   company_id VARCHAR(50) NOT NULL,
-  employee_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  amount_requested DECIMAL(12,2) NOT NULL,
-  amount_approved DECIMAL(12,2),
-  loan_term_months INTEGER,
-  interest_rate DECIMAL(5,3),
-  status loan_status NOT NULL DEFAULT 'draft',
-  approved_by UUID REFERENCES users(id) ON DELETE SET NULL,
-  approved_at TIMESTAMPTZ,
-  rejection_reason TEXT,
+  email VARCHAR(255) NOT NULL UNIQUE,
+  password_hash VARCHAR(255) NOT NULL,
+  full_name VARCHAR(255) NOT NULL,
+  phone VARCHAR(30),
+  employee_id VARCHAR(50),
+  department VARCHAR(100),
+  designation VARCHAR(100),
+  monthly_salary DECIMAL(12,2),
+  date_of_joining DATE,
+  date_of_birth DATE,
+  pan_number VARCHAR(20),
+  address TEXT,
+  status VARCHAR(20) DEFAULT 'active',
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================
--- LOAN_STATUS_HISTORY TABLE - Track loan status changes
+-- APPLICATIONS TABLE - Loan applications
 -- ============================================================
-CREATE TABLE IF NOT EXISTS loan_status_history (
+CREATE TABLE IF NOT EXISTS applications (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   company_id VARCHAR(50) NOT NULL,
-  loan_id UUID NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
-  from_status loan_status,
-  to_status loan_status NOT NULL,
+  customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  loan_amount DECIMAL(15,2),
+  loan_purpose VARCHAR(500),
+  loan_tenure_months INT,
+  loan_type VARCHAR(50),
+  interest_rate DECIMAL(5,3),
+  emi_amount DECIMAL(15,2),
+  notes TEXT,
+  status VARCHAR(40) NOT NULL DEFAULT 'draft',
+  decided_by UUID REFERENCES users(id) ON DELETE SET NULL,
+  decided_at TIMESTAMPTZ,
+  decision_note TEXT,
+  disbursed_at TIMESTAMPTZ,
+  disbursed_amount DECIMAL(15,2),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================
+-- APPLICATION_STATUS_HISTORY TABLE - Track status changes
+-- ============================================================
+CREATE TABLE IF NOT EXISTS application_status_history (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  company_id VARCHAR(50) NOT NULL,
+  application_id UUID NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+  from_status VARCHAR(40),
+  to_status VARCHAR(40) NOT NULL,
   changed_by UUID REFERENCES users(id) ON DELETE SET NULL,
-  changed_by_role user_role,
+  changed_by_role VARCHAR(50),
   note TEXT,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================
--- DOCUMENTS TABLE - Employee uploads for loans
+-- DOCUMENTS TABLE - File uploads
 -- ============================================================
 CREATE TABLE IF NOT EXISTS documents (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   company_id VARCHAR(50) NOT NULL,
-  loan_id UUID NOT NULL REFERENCES loans(id) ON DELETE CASCADE,
-  employee_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  document_type document_type NOT NULL,
-  file_path VARCHAR(500) NOT NULL,
-  file_name VARCHAR(255) NOT NULL,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+  application_id UUID NOT NULL REFERENCES applications(id) ON DELETE CASCADE,
+  customer_id UUID NOT NULL REFERENCES customers(id) ON DELETE CASCADE,
+  original_name VARCHAR(255) NOT NULL,
+  stored_name VARCHAR(255) NOT NULL,
+  mime_type VARCHAR(100),
+  size_bytes INT,
+  uploaded_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
 -- ============================================================
@@ -102,14 +131,25 @@ CREATE INDEX IF NOT EXISTS idx_users_company_id ON users(company_id);
 CREATE INDEX IF NOT EXISTS idx_users_email ON users(email);
 CREATE INDEX IF NOT EXISTS idx_users_role ON users(role);
 
--- Loans
-CREATE INDEX IF NOT EXISTS idx_loans_company_id ON loans(company_id);
-CREATE INDEX IF NOT EXISTS idx_loans_employee_id ON loans(employee_id);
-CREATE INDEX IF NOT EXISTS idx_loans_status ON loans(company_id, status);
+-- Customers
+CREATE INDEX IF NOT EXISTS idx_customers_company_id ON customers(company_id);
+CREATE INDEX IF NOT EXISTS idx_customers_email ON customers(email);
+CREATE INDEX IF NOT EXISTS idx_customers_employee_id ON customers(company_id, employee_id);
+
+-- Applications
+CREATE INDEX IF NOT EXISTS idx_applications_company_id ON applications(company_id);
+CREATE INDEX IF NOT EXISTS idx_applications_customer_id ON applications(customer_id, company_id);
+CREATE INDEX IF NOT EXISTS idx_applications_status ON applications(company_id, status);
+CREATE INDEX IF NOT EXISTS idx_applications_created_at ON applications(company_id, created_at DESC);
 
 -- Documents
 CREATE INDEX IF NOT EXISTS idx_documents_company_id ON documents(company_id);
-CREATE INDEX IF NOT EXISTS idx_documents_loan_id ON documents(loan_id);
+CREATE INDEX IF NOT EXISTS idx_documents_application_id ON documents(application_id);
+CREATE INDEX IF NOT EXISTS idx_documents_customer_id ON documents(customer_id);
+
+-- Status history
+CREATE INDEX IF NOT EXISTS idx_status_history_application_id ON application_status_history(application_id);
+CREATE INDEX IF NOT EXISTS idx_status_history_company_id ON application_status_history(company_id);
 
 -- Audit logs
 CREATE INDEX IF NOT EXISTS idx_audit_logs_company_id ON audit_logs(company_id);
@@ -127,11 +167,9 @@ END;
 $$ LANGUAGE plpgsql;
 
 CREATE TRIGGER trigger_update_users_updated_at
-BEFORE UPDATE ON users
-FOR EACH ROW
-EXECUTE FUNCTION update_users_updated_at();
+BEFORE UPDATE ON users FOR EACH ROW EXECUTE FUNCTION update_users_updated_at();
 
-CREATE OR REPLACE FUNCTION update_loans_updated_at()
+CREATE OR REPLACE FUNCTION update_customers_updated_at()
 RETURNS TRIGGER AS $$
 BEGIN
   NEW.updated_at = NOW();
@@ -139,10 +177,19 @@ BEGIN
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trigger_update_loans_updated_at
-BEFORE UPDATE ON loans
-FOR EACH ROW
-EXECUTE FUNCTION update_loans_updated_at();
+CREATE TRIGGER trigger_update_customers_updated_at
+BEFORE UPDATE ON customers FOR EACH ROW EXECUTE FUNCTION update_customers_updated_at();
+
+CREATE OR REPLACE FUNCTION update_applications_updated_at()
+RETURNS TRIGGER AS $$
+BEGIN
+  NEW.updated_at = NOW();
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trigger_update_applications_updated_at
+BEFORE UPDATE ON applications FOR EACH ROW EXECUTE FUNCTION update_applications_updated_at();
 
 -- ============================================================
 -- PERMISSIONS
