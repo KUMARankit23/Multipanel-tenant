@@ -38,31 +38,32 @@ router.get('/', async (req, res) => {
       params.push(status);
     }
 
-    params.push(parseInt(limit), parseInt(offset));
+    // Add limit and offset
+    const limitParam = i++;
+    const offsetParam = i++;
 
     const result = await pool.query(
-      `SELECT a.id, a.status, a.loan_amount, a.loan_purpose, a.loan_type, a.interest_rate,
-              a.emi_amount, a.loan_tenure_months,
+      `SELECT a.id, a.status, a.loan_amount, a.loan_purpose, a.emi_amount, a.loan_tenure_months,
               a.created_at, a.updated_at, a.decided_at, a.decision_note,
-              c.full_name AS customer_name, c.email AS customer_email,
-              c.employee_id, c.department, c.designation, c.monthly_salary
+              c.full_name AS customer_name, c.email AS customer_email, c.monthly_salary
        FROM applications a
-       JOIN customers c ON a.customer_id = c.id
+       LEFT JOIN customers c ON a.customer_id = c.id
        WHERE ${conditions.join(' AND ')}
        ORDER BY a.created_at DESC
-       LIMIT $${i++} OFFSET $${i++}`,
-      params
+       LIMIT $${limitParam} OFFSET $${offsetParam}`,
+      [...params, limit, offset]
     );
 
-    // Total count
+    // Total count - count conditions without limit/offset
+    const countParams = params.slice();
     const countResult = await pool.query(
-      `SELECT COUNT(*) FROM applications a WHERE ${conditions.slice(0, -0).join(' AND ')}`,
-      params.slice(0, -2)
+      `SELECT COUNT(*) FROM applications a WHERE ${conditions.join(' AND ')}`,
+      countParams
     );
 
     res.json({
       data: result.rows,
-      total: parseInt(countResult.rows[0].count),
+      total: parseInt(countResult.rows[0]?.count || 0),
       page: parseInt(page),
       limit: parseInt(limit)
     });
