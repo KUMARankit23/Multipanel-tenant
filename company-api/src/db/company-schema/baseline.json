@@ -1,0 +1,4 @@
+{
+  "file": "000_baseline.sql",
+  "includesMigrations": ["001_align_schema_and_roles.sql"]
+}

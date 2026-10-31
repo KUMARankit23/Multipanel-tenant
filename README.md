@@ -1,419 +1,152 @@
-# Indi Rupee - Employee Loan Management Platform
+# Indi Rupee — Employee Loan Management Platform
 
-**Indi Rupee** is a streamlined loan management platform where corporate companies partner with us to offer employee loans. Three simple roles: Super Admin (us), Corporate Admin (company HR), and Employee (loan applicants).
+Corporate partners offer loans to their employees through a platform run by Indi Rupee. Each company is
+**isolated in its own database and API process**; one control plane manages the partners.
 
----
+## Roles (exactly three)
 
-## How It Works
+| Role | Where | What they do |
+|---|---|---|
+| **Employee** | company-web → company-api | Apply for loans (7-step wizard with drafts), upload documents, track status, see notifications and approved terms. Sees only their own data. |
+| **Corporate HR** (`corporate_hr`) | company-web → company-api | Manages their company's employees (create, invite, import CSV, verify, deactivate), reviews and decides applications, reports, exports, company audit log. Sees only their own company. |
+| **Super Admin** (`super_admin`) | control-web → control-api | Registers and provisions partner companies, suspends/resumes them, views platform audit log and aggregate dashboard. Has **no** access to individual employees' loans or documents. |
 
-```
-┌─────────────────────────────────────────────────────┐
-│         INDI RUPEE SUPER ADMIN (Port 3000)          │
-│   • Manage corporate partner companies              │
-│   • View platform analytics & audit logs            │
-│   • Approve/Reject company partnerships             │
-└─────────────────────────────────────────────────────┘
-                           ↕
-                  Control API (Port 4000)
-                  PostgreSQL: control_db
-                           
-                    (Isolated per Company)
-                           
-┌─────────────────────────────────────────────────────┐
-│  CORPORATE ADMIN PORTAL (Port 3001)                 │
-│  Example: Acme Corp, TechFlow, GlobalTrade         │
-│   • Manage employee accounts (create/invite)        │
-│   • Approve employee loan requests                  │
-│   • View company reports & analytics                │
-│   • Upload/manage employee data                     │
-└─────────────────────────────────────────────────────┘
-                           ↕
-              Company API (Port 5001+)
-            PostgreSQL: co1_db, co2_db, etc.
-
-                           ↓
-
-┌─────────────────────────────────────────────────────┐
-│  EMPLOYEE LOAN APP (Port 3001)                      │
-│   • Register or login                               │
-│   • Apply for loans                                 │
-│   • Upload documents (ID, salary slip, etc.)        │
-│   • Track application status                        │
-│   • View approved loans & repayment schedule        │
-└─────────────────────────────────────────────────────┘
-```
-
-**Complete Isolation:** Each corporate company has its own:
-- Database instance
-- API server
-- Employee data
-- Loan records
-
-Companies cannot see each other's data. Tokens are never cross-company valid.
-
----
-
-## Tech Stack
-
-| Component | Technology         |
-|-----------|-------------------|
-| Frontend  | React.js + Vite   |
-| Backend   | Node.js + Express |
-| Database  | PostgreSQL        |
-| Auth      | JWT + bcrypt      |
-| Storage   | Local filesystem  |
-
----
-
-## Project Structure
+## Architecture
 
 ```
-loan-platform/
-├── control-api/        ← Indi Rupee backend (Port 4000)
-├── control-web/        ← Indi Rupee admin portal (Port 3000)
-├── company-api/        ← Corporate company backend (1 per company)
-└── company-web/        ← Employee loan app (shared, multi-company)
+control-web (3000) ──> control-api (4000) ──> control_db        (companies, super admins, platform audit)
+                            │ provisions (creates DB + role, writes env file, health-checks)
+                            ▼
+company-web (3001) ──> company-api  one process per company, e.g. 5001, 5002 ...
+                            └──> that company's own PostgreSQL database
 ```
 
----
+* Company identity comes from the process's own configuration (`COMPANY_ID`, `DATABASE_URL`, `JWT_SECRET`), never from a
+  request. Tokens are signed per company with issuer/audience checks, so a token from one company is rejected by another.
+* Control-plane tokens and company tokens use different secrets and are not interchangeable.
+* `company-web` is one codebase; each company deployment points it at that company's API with `VITE_API_URL`.
 
-## Quick Start
+## Repository layout
 
-### Prerequisites
-- Node.js 18+
-- PostgreSQL running locally
-- npm or yarn
+```
+control-api/   Super Admin API, provisioning service, control migrations
+control-web/   Super Admin portal (React + Vite)
+company-api/   Per-company API (Employee + Corporate HR), company migrations, baseline schema
+company-web/   Employee + Corporate HR portal (React + Vite)
+tests/         Integration suites (npm test)
+docs/          API reference, security notes, implementation report
+db-backups/    Local pg_dump files (git-ignored)
+```
 
-### 1. Database Setup
+Older `*.md` files in this folder (`QUICK_START.md`, `00_START_HERE.md`, …) were written before this work and are **not
+accurate** (roles, ports, credentials). This README and `docs/` are the current documentation.
+
+## Prerequisites
+
+Node.js 18+ (22 used in development), PostgreSQL 14+ (18 used), a PostgreSQL superuser (or a role with `CREATEROLE` +
+`CREATEDB`) for provisioning.
+
+## First-time setup
 
 ```bash
-# Create Indi Rupee control database
-cd control-api
-cp .env.example .env
-node src/db/setup.js          # Creates control_db
-node src/db/migrate.js        # Sets up tables
-node src/db/seed.js           # Creates first super admin
+# 1. dependencies (each package has its own node_modules)
+for d in control-api company-api control-web company-web; do (cd $d && npm install); done
+npm install            # repository root: used only by older scripts
+
+# 2. control plane
+createdb control_db                      # or CREATE DATABASE control_db;
+cp control-api/.env.example control-api/.env     # then edit: DATABASE_URL, PG_SUPERUSER_URL, JWT_SECRET (>= 32 random chars)
+cd control-api && npm run migrate        # creates and migrates the control tables
+
+# 3. first Super Admin (password comes from the environment, never from source code)
+SUPER_ADMIN_EMAIL=you@example.com SUPER_ADMIN_NAME="Your Name" SUPER_ADMIN_PASSWORD='at-least-12-characters' npm run create-super-admin
+#   forgot it later?  same command with --reset appended
+
+# 4. web apps
+cp control-web/.env.example control-web/.env
+cp company-web/.env.example company-web/.env
 ```
+
+Companies are then created **from the Super Admin portal** (see "Registering a company"). Existing development companies
+(`.env.company1` … `.env.company4`) are migrated with `cd company-api && npm run migrate`.
+
+## Running locally
 
 ```bash
-# Create corporate company databases
-cd ../company-api
-node src/db/setup-all-companies.js    # Creates co1_db, co2_db, co3_db, co4_db
-node migrate-all.js                    # Runs all migrations
+cd control-api && npm start                      # http://localhost:4000
+cd company-api && npm run start:co1              # company 1 API on 5001 (uses .env.company1)
+cd company-api && npm run start:company -- .env.company_<key>   # any provisioned company
+cd control-web && npm run dev                    # http://localhost:3000   (Super Admin)
+cd company-web && npm run dev                    # http://localhost:3001   (Employee / HR)
 ```
 
-### 2. Start Indi Rupee Backend
+Production builds: `npm run build` in each web package (output in `dist/`). Serve over HTTPS and set
+`NODE_ENV=production` for the APIs (rate limits tighten, CORS requires `ALLOWED_ORIGINS`, `/api/auth/seed` is disabled).
+
+## Registering a company (Super Admin portal → Companies → Add)
+
+Provisioning runs these steps, each recorded and safe to retry:
+reserve key and port → create a dedicated Postgres role → create its database (other companies' roles cannot connect) →
+apply the baseline schema and all company migrations → create the first Corporate HR account → write the company API's
+env file (`company-api/.env.company_<key>`, git-ignored, holds the only copy of the DB password and JWT secret) → health check.
+
+* The company stays `provisioning` (never `active`) until **its own API answers `/health`** with the matching company id.
+  A new company therefore shows **Awaiting API**: start it with the command shown, then press **Verify**.
+* A failed run is stored as `failed` with a sanitised error; **Retry provisioning** continues from where it stopped.
+* The first HR login (email + one-time temporary password) is shown **once** and must be changed at first sign-in.
+  Lost? Use `POST /api/companies/:id/admin/reset`.
+* Suspending a company sets a flag **inside that company's database**; its API then answers `423` to everything until
+  resumed. No data is deleted.
+* Secrets are never returned by the API and are not stored in `control_db` for provisioned companies.
+
+## Database migrations
+
+| Package | Command | Files |
+|---|---|---|
+| control | `cd control-api && npm run migrate` | `src/db/control-migrations/*.sql` |
+| companies | `cd company-api && npm run migrate` (all `.env.company*`) or `node src/db/run-migrations.js .env.company2` | `src/db/company-migrations/*.sql` |
+
+Each file runs in its own transaction and is recorded in `schema_migrations`; re-running is safe. New companies get
+`src/db/company-schema/000_baseline.sql` plus every later migration. Migration `001` (company) has a partial
+`*.down.sql`; for a full rollback restore a `pg_dump` taken beforehand. **Take a dump before migrating real data.**
+The old `seed-*.js` / `migrate-v*.js` / `clean-reseed.js` scripts are guarded and refuse to run (they predate the two-role
+model and contain development passwords and destructive statements); set `ALLOW_LEGACY_SCRIPTS=1` only on a disposable
+database.
+
+## Tests
 
 ```bash
-cd control-api
-npm run dev
-# Running on http://localhost:4000
+# services running: control-api (4000), company 1 API (5001), company 2 API (5002)
+TEST_HR_EMAIL=<company 1 HR email> TEST_HR_PASSWORD=<its password> npm test
+TEST_HR_EMAIL=... TEST_HR_PASSWORD=... node tests/run-all.js provisioning     # one suite
 ```
 
-### 3. Start Corporate Company APIs
-
-```bash
-cd company-api
-# Terminal 1
-npm run dev:co1    # Port 5001 - Acme Corp
-
-# Terminal 2
-npm run dev:co2    # Port 5002 - TechFlow
-
-# Terminal 3
-npm run dev:co3    # Port 5003 - GlobalTrade
-
-# Terminal 4
-npm run dev:co4    # Port 5004 - StartupHub
-```
-
-### 4. Start Indi Rupee Admin Portal
-
-```bash
-cd control-web
-npm run dev
-# http://localhost:3000
-# Login → admin@indi-rupee.com / Indi@123456
-```
-
-### 5. Start Employee Loan App
-
-```bash
-cd company-web
-# .env is pre-configured to connect to company APIs
-npm run dev
-# http://localhost:3001
-# Employees and Corporate Admins login here
-```
-
-**That's it!** All four companies are now running.
-
----
-
-## Default Login Credentials
-
-### Indi Rupee Super Admin
-```
-Email:    admin@indi-rupee.com
-Password: Indi@123456
-```
-**Portal:** http://localhost:3000
-
-### Corporate Admin (Example Companies)
-
-| Company | Email | Password | Portal |
-|---------|-------|----------|--------|
-| Acme Corp | hr@acme.com | Acme@123456 | http://localhost:3001 |
-| TechFlow | hr@techflow.com | TechFlow@123456 | http://localhost:3001 |
-| GlobalTrade | hr@globaltrade.com | Global@123456 | http://localhost:3001 |
-| StartupHub | hr@startuphub.com | Startup@123456 | http://localhost:3001 |
-
-### Employee (Sample)
-Employees can self-register at http://localhost:3001 or be invited by their Corporate Admin.
-
-**⚠️ Change all default passwords after first login.**
-
----
-
-## Three Roles Explained
-
-### 🔴 Super Admin (Indi Rupee Team)
-**Who:** Indi Rupee leadership and operations  
-**Portal:** http://localhost:3000  
-**Can Do:**
-- Register new corporate partner companies
-- Approve/suspend/resume company partnerships
-- View company performance metrics
-- Access platform-wide audit logs
-- Manage super admin accounts
-
-**Cannot Do:** See employee personal data or loan details (company-level isolation)
-
----
-
-### 🟠 Corporate Admin (HR/Manager at Partner Company)
-**Who:** HR managers, company admins at partner organizations  
-**Portal:** http://localhost:3001 (company-specific)  
-**Can Do:**
-- Create employee accounts (manual or bulk import)
-- Send invitations to employees
-- Review and approve employee loan applications
-- View company reports (loan trends, employee stats)
-- Update employee information
-- Download reports and export data
-
-**Cannot Do:** See other companies' data, access Indi Rupee platform settings
-
----
-
-### 🟡 Employee (Loan Applicant)
-**Who:** Employees of partner companies  
-**Portal:** http://localhost:3001 (same as corporate admin)  
-**Can Do:**
-- Register themselves (self-signup)
-- Login and manage profile
-- Apply for loans
-- Upload required documents
-- Track application status in real-time
-- View loan terms and repayment schedule
-- Access loan history
-
-**Cannot Do:** See other employees' data, approve loans, access company reports
-
----
-
-## Simplified Loan Status Flow
-
-```
-DRAFT (Applicant filling form)
-   ↓
-SUBMITTED (Ready for review)
-   ↓
-APPROVED → DISBURSED (Money sent to account)
-   ↓
-REJECTED (With reason)
-```
-
-No complex workflows. Clear and simple.
-
----
-
-## API Endpoints
-
-### Indi Rupee Control API (Port 4000)
-**Super Admin Only**
-
-```
-POST   /api/auth/login                    ← Super admin login
-GET    /api/auth/me                       ← Get profile
-POST   /api/companies                     ← Register new partner company
-GET    /api/companies                     ← List all partner companies
-GET    /api/companies/:id                 ← Company details
-PATCH  /api/companies/:id                 ← Update company info
-POST   /api/companies/:id/suspend         ← Suspend company
-POST   /api/companies/:id/resume          ← Resume company
-GET    /api/dashboard/global              ← Platform-wide metrics
-GET    /api/audit                         ← Audit logs
-GET    /health                            ← Health check
-```
-
-### Corporate Company API (Port 5001–5004)
-**Corporate Admin & Employees**
-
-```
-Authentication:
-POST   /api/auth/register                 ← Employee self-register or Corporate Admin invite
-POST   /api/auth/login                    ← Login (employee or corporate admin)
-GET    /api/auth/me                       ← Get current user
-
-Employee Management (Corporate Admin only):
-GET    /api/employees                     ← List employees
-POST   /api/employees                     ← Add new employee
-PATCH  /api/employees/:id                 ← Update employee
-POST   /api/employees/bulk-upload         ← Bulk import employees
-
-Loan Applications:
-POST   /api/loans/apply                   ← Employee: Submit loan application
-GET    /api/loans                         ← Get user's loans
-GET    /api/loans/:id                     ← Get loan details
-PATCH  /api/loans/:id                     ← Update application status (Corporate Admin)
-POST   /api/loans/:id/approve             ← Approve loan (Corporate Admin)
-POST   /api/loans/:id/reject              ← Reject loan (Corporate Admin)
-
-Documents:
-POST   /api/loans/:loanId/documents       ← Upload document (ID, salary slip, etc.)
-GET    /api/loans/:loanId/documents       ← View uploaded documents
-GET    /loans/:loanId/documents/:docId    ← Download document
-
-Reports (Corporate Admin only):
-GET    /api/reports/summary               ← Company loan stats
-GET    /api/reports/employees             ← Employee details report
-GET    /api/reports/export                ← Export to CSV
-
-Other:
-GET    /api/health                        ← Health check
-```
-
----
-
-## Adding New Corporate Partners
-
-### Step 1: Create Environment File
-```bash
-cd company-api
-cp .env.company1 .env.company5
-
-# Edit .env.company5:
-PORT=5005
-COMPANY_ID=co5
-COMPANY_NAME="YourCompany Inc"
-DATABASE_URL="postgresql://user:pass@localhost:5432/co5_db"
-JWT_SECRET="your-unique-secret-key"
-```
-
-### Step 2: Create Database
-```bash
-# PostgreSQL shell:
-CREATE DATABASE co5_db;
-```
-
-### Step 3: Run Migrations
-```bash
-npm run migrate:company5
-```
-
-### Step 4: Start Company API
-```bash
-npm run dev:co5    # Runs on port 5005
-```
-
-### Step 5: Register in Indi Rupee Control Panel
-- Login to http://localhost:3000
-- Go to Companies → Add New Company
-- Fill in company details
-- Company is now live!
-
-Company 5 is completely isolated. Other companies won't see its data.
-
----
-
-## Security & Isolation
-
-### Data Isolation
-- Each corporate company has a **separate PostgreSQL database**
-- No cross-company data sharing
-- Tokens issued by one company's API are rejected by another company's API
-- The `company_id` is read from the server's `.env` — never from the request
-
-### Authentication
-- **Super Admin:** Single JWT secret for Indi Rupee control panel
-- **Corporate Admin & Employees:** Each company has its own JWT secret
-- Passwords hashed with bcrypt (cost 12)
-- Session tokens expire after 24 hours (configurable)
-
-### Authorization
-- **Role-based access control:** Super Admin > Corporate Admin > Employee
-- Middleware enforces company isolation at every API endpoint
-- Sensitive routes require matching `company_id` in token and server `.env`
-- File uploads stored outside web root, served only through authenticated endpoints
-
-### Audit
-- All actions logged with timestamp, user, company, and action type
-- Super admin can view platform-wide audit logs
-- Corporate admins can view company-specific audit logs
-
----
-
-## Development Notes
-
-### Database Schema
-- Control DB: companies, super_admins, audit_logs
-- Company DB: employees, loans, documents, audit_logs
-
-### Environment Variables
-Each service has a `.env` file. Key variables:
-
-**control-api .env:**
-```
-PORT=4000
-DATABASE_URL=postgresql://user:pass@localhost:5432/control_db
-JWT_SECRET=super-admin-secret-key
-NODE_ENV=development
-```
-
-**company-api .env.company1:**
-```
-PORT=5001
-COMPANY_ID=co1
-COMPANY_NAME=Acme Corp
-DATABASE_URL=postgresql://user:pass@localhost:5432/co1_db
-JWT_SECRET=company-1-secret-key
-NODE_ENV=development
-```
-
-### Troubleshooting
-
-**Port already in use?**
-```bash
-# Windows
-netstat -ano | findstr ":3000"
-taskkill /PID <PID> /F
-
-# macOS/Linux
-lsof -i :3000
-kill -9 <PID>
-```
-
-**Database connection error?**
-```bash
-# Check PostgreSQL is running
-psql -U postgres -c "SELECT 1"
-
-# Verify DATABASE_URL in .env
-# Format: postgresql://user:password@localhost:5432/database_name
-```
-
-**JWT token errors?**
-- Ensure each company API has a unique JWT_SECRET in its .env
-- Ensure JWT_SECRET matches between .env and actual usage
-- Clear browser cookies and login again
+Optional `TEST_SUPER_ADMIN_EMAIL` / `TEST_SUPER_ADMIN_PASSWORD` make the suites exercise the real Super Admin login;
+without them a Super Admin token is signed with the control-api's own code (local development only). The suites create
+and delete clearly named throw-away records, and the provisioning suite creates and drops temporary databases — run them
+only against a **development** environment.
+
+## Configuration reference
+
+**company-api** (`.env`, `.env.company<N>`): `PORT`, `COMPANY_ID`, `COMPANY_NAME`, `COMPANY_DOMAIN`, `DATABASE_URL`,
+`JWT_SECRET` (unique per company, ≥ 32 chars; the process refuses to start otherwise), `JWT_EXPIRES_IN` (default `8h`),
+`UPLOAD_DIR`, `ALLOWED_ORIGINS` (comma-separated), `NODE_ENV`.
+
+**control-api** (`.env`): `PORT`, `DATABASE_URL`, `PG_SUPERUSER_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `ALLOWED_ORIGINS`,
+`NODE_ENV`, `SEED_KEY` (development only, enables `/api/auth/seed`), `INTERNAL_METRICS_KEY` (enables the metrics push
+endpoint), `COMPANY_API_DIR`, `COMPANY_API_HOST`, `COMPANY_API_PORT_START`, `COMPANY_WEB_ORIGIN`, `COMPANY_API_NODE_ENV`.
+
+**web apps** (`.env`, build-time): `VITE_API_URL`, `VITE_COMPANY_NAME` (company-web); optional `VITE_COMPANY_PORTAL_URL` /
+`VITE_ADMIN_PORTAL_URL` for cross-links; `VITE_SHOW_DEMO_CREDENTIALS=true` shows seeded demo logins in a **dev** build only.
+
+## What is not built / needs your setup
+
+* **Email delivery** — invitation and password-reset links are shown to HR to pass on; nothing is emailed.
+* **Disbursement / lender integration** — nothing disburses money. `repayment_installments` exists and is read by the
+  employee screens, but only a future integration writes it. No loan products, eligibility scoring or interest offers exist.
+* **Malware scanning** of uploads, **virus/AV integration**, and object storage (files live on local disk under `UPLOAD_DIR`).
+* **Process management** — the control plane writes a company's config but does not start its API process; use your
+  process manager / deployment pipeline. Each company also needs its own company-web build (`VITE_API_URL`).
+* **HTTPS, secrets management, backups** are deployment concerns; see `docs/SECURITY.md`.
+
+More detail: `docs/API.md`, `docs/SECURITY.md`, `docs/IMPLEMENTATION_REPORT.md`.

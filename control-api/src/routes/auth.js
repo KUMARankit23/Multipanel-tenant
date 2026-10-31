@@ -1,10 +1,21 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
-const jwt = require('jsonwebtoken');
 const pool = require('../db/pool');
-const { requireSuperAdmin } = require('../middleware/auth');
+const { requireSuperAdmin, signAdminToken } = require('../middleware/auth');
 
 const router = express.Router();
+
+// Records a failed sign-in (never the password). admin_id is null when the email is unknown.
+async function auditFailedLogin(adminId, req) {
+  try {
+    await pool.query(
+      'INSERT INTO control_audit_log (admin_id, action, ip_address) VALUES ($1, $2, $3)',
+      [adminId, 'SUPER_ADMIN_LOGIN_FAILED', req.ip]
+    );
+  } catch (e) {
+    console.error('failed-login audit write failed:', e.message);
+  }
+}
 
 // POST /api/auth/login — Super Admin login
 router.post('/login', async (req, res) => {
@@ -27,6 +38,7 @@ router.post('/login', async (req, res) => {
 
     const admin = result.rows[0];
     if (!admin) {
+      await auditFailedLogin(null, req);
       return res.status(401).json({
         status: 'error',
         message: 'Invalid credentials',
@@ -37,6 +49,7 @@ router.post('/login', async (req, res) => {
 
     const valid = await bcrypt.compare(password, admin.password_hash);
     if (!valid) {
+      await auditFailedLogin(admin.id, req);
       return res.status(401).json({
         status: 'error',
         message: 'Invalid credentials',
@@ -45,11 +58,7 @@ router.post('/login', async (req, res) => {
       });
     }
 
-    const token = jwt.sign(
-      { id: admin.id, email: admin.email, role: 'super_admin', name: admin.full_name },
-      process.env.JWT_SECRET,
-      { expiresIn: process.env.JWT_EXPIRES_IN || '8h' }
-    );
+    const token = signAdminToken(admin);
 
     // Audit the login
     await pool.query(
@@ -110,12 +119,26 @@ router.get('/me', requireSuperAdmin, async (req, res) => {
 router.post('/seed', async (req, res) => {
   const { email, password, full_name, seed_key } = req.body;
 
-  if (seed_key !== process.env.SEED_KEY) {
+  // One-time bootstrap only: unavailable in production, and unusable unless SEED_KEY is
+  // configured (an unset key must not match a missing seed_key).
+  if (process.env.NODE_ENV === 'production') {
+    return res.status(404).json({
+      status: 'error', message: 'Endpoint not found', code: 'NOT_FOUND', timestamp: new Date().toISOString()
+    });
+  }
+  if (!process.env.SEED_KEY || typeof seed_key !== 'string' || seed_key !== process.env.SEED_KEY) {
     return res.status(403).json({
       status: 'error',
       message: 'Invalid seed key',
       code: 'INVALID_SEED_KEY',
       timestamp: new Date().toISOString()
+    });
+  }
+
+  if (typeof email !== 'string' || typeof full_name !== 'string' || typeof password !== 'string' || password.length < 12 || password.length > 72) {
+    return res.status(400).json({
+      status: 'error', message: 'email, full_name and a password of 12-72 characters are required',
+      code: 'VALIDATION_ERROR', timestamp: new Date().toISOString()
     });
   }
 

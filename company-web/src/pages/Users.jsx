@@ -1,10 +1,8 @@
 import { useState, useEffect } from 'react';
 import api from '../api';
 
-const ROLES = ['company_admin', 'manager', 'officer', 'viewer'];
-
 function UserModal({ onClose, onSaved }) {
-  const [form, setForm] = useState({ email: '', password: '', full_name: '', role: 'officer' });
+  const [form, setForm] = useState({ email: '', password: '', full_name: '' });
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -23,7 +21,7 @@ function UserModal({ onClose, onSaved }) {
     <div className="modal-overlay" onClick={e => e.target === e.currentTarget && onClose()}>
       <div className="modal">
         <div className="modal-header">
-          <span className="modal-title">Add Staff User</span>
+          <span className="modal-title">Add Corporate HR User</span>
           <button className="modal-close" onClick={onClose}>×</button>
         </div>
         {error && <div className="alert alert-error">{error}</div>}
@@ -41,14 +39,7 @@ function UserModal({ onClose, onSaved }) {
           <div className="form-group">
             <label>Password</label>
             <input className="form-control" type="password" value={form.password}
-              onChange={e => setForm(f => ({...f, password: e.target.value}))} required minLength={8} />
-          </div>
-          <div className="form-group">
-            <label>Role</label>
-            <select className="form-control" value={form.role}
-              onChange={e => setForm(f => ({...f, role: e.target.value}))}>
-              {ROLES.map(r => <option key={r} value={r}>{r.replace('_', ' ').toUpperCase()}</option>)}
-            </select>
+              onChange={e => setForm(f => ({...f, password: e.target.value}))} required minLength={8} maxLength={72} />
           </div>
           <div className="flex gap-2" style={{marginTop:4}}>
             <button type="button" className="btn btn-ghost" style={{flex:1}} onClick={onClose}>Cancel</button>
@@ -75,13 +66,8 @@ export default function Users() {
 
   useEffect(load, []);
 
-  async function updateRole(id, role) {
-    try { await api.patch(`/api/users/${id}`, { role }); load(); }
-    catch (err) { alert(err.response?.data?.error || 'Failed'); }
-  }
-
   async function toggleStatus(id, currentStatus) {
-    const newStatus = currentStatus === 'active' ? 'disabled' : 'active';
+    const newStatus = currentStatus === 'active' ? 'inactive' : 'active';
     try { await api.patch(`/api/users/${id}`, { status: newStatus }); load(); }
     catch (err) { alert(err.response?.data?.error || 'Failed'); }
   }
@@ -89,7 +75,7 @@ export default function Users() {
   return (
     <div className="page-content">
       <div className="topbar">
-        <h1>Staff Users</h1>
+        <h1>HR Accounts</h1>
         <button className="btn btn-primary" onClick={() => setShowModal(true)}>+ Add User</button>
       </div>
 
@@ -107,16 +93,7 @@ export default function Users() {
                   <tr key={u.id}>
                     <td><strong>{u.full_name}</strong></td>
                     <td>{u.email}</td>
-                    <td>
-                      {u.id === currentUser.id ? (
-                        <span className="badge badge-active">{u.role.replace('_',' ')}</span>
-                      ) : (
-                        <select className="form-control" style={{width:140, padding:'4px 8px'}}
-                          value={u.role} onChange={e => updateRole(u.id, e.target.value)}>
-                          {ROLES.map(r => <option key={r} value={r}>{r.replace('_',' ')}</option>)}
-                        </select>
-                      )}
-                    </td>
+                    <td><span className="badge badge-active">Corporate HR</span></td>
                     <td>
                       <span className={`badge badge-${u.status}`}>{u.status}</span>
                     </td>
@@ -132,7 +109,7 @@ export default function Users() {
                   </tr>
                 ))}
                 {users.length === 0 && (
-                  <tr><td colSpan={5} className="empty">No staff users yet</td></tr>
+                  <tr><td colSpan={5} className="empty">No HR accounts yet</td></tr>
                 )}
               </tbody>
             </table>

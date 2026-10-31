@@ -1,5 +1,10 @@
-const { Pool } = require('pg');
+const { Pool, types } = require('pg');
 require('dotenv').config();
+
+// Return DATE columns (date of birth, joining date, due dates) as plain 'YYYY-MM-DD' strings.
+// By default pg turns them into local-time Date objects, which serialise a day early/late
+// depending on the server's time zone.
+types.setTypeParser(1082, (value) => value);
 
 // This pool connects ONLY to this company's own database
 // The DATABASE_URL in .env is company-specific

@@ -4,7 +4,6 @@ import { Outlet, NavLink, useNavigate } from 'react-router-dom';
 const NAV = [
   { to: '/dashboard', icon: 'shield_person', label: 'Platform Tenants', tag: 'Super Admin Control' },
   { to: '/companies', icon: 'add_business',  label: 'Tenant Provisioning', tag: 'Super Admin Control' },
-  { to: '/employees', icon: 'groups',        label: 'Borrowers & Loans', tag: 'Super Admin Control' },
   { to: '/audit',     icon: 'policy',        label: 'Audit & Compliance',  tag: 'Super Admin Control' },
 ];
 
@@ -166,19 +165,6 @@ export default function Layout() {
             )}
 
             <div className="flex items-center gap-space-sm">
-              <button
-                className="w-9 h-9 rounded border border-grey-300 flex items-center justify-center text-ink-700 hover:bg-grey-100 hover:text-ink-900 transition-colors"
-                title="System Notifications"
-              >
-                <span className="material-symbols-outlined text-[20px]">notifications</span>
-              </button>
-              <button
-                className="w-9 h-9 rounded border border-grey-300 flex items-center justify-center text-ink-700 hover:bg-grey-100 hover:text-ink-900 transition-colors"
-                title="Platform Documentation"
-                onClick={() => window.open('https://stitch.withgoogle.com', '_blank')}
-              >
-                <span className="material-symbols-outlined text-[20px]">help_outline</span>
-              </button>
             </div>
 
             <div className="h-5 w-px bg-grey-300" />

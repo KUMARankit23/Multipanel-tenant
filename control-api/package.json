@@ -6,9 +6,8 @@
   "scripts": {
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
-    "setup-db": "node src/db/setup.js",
-    "migrate": "node src/db/migrate.js",
-    "seed": "node src/db/seed.js"
+    "migrate": "node src/db/run-migrations.js",
+    "create-super-admin": "node src/db/create-super-admin.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

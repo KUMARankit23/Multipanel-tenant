@@ -4,7 +4,7 @@
   "description": "One Super Admin controls everything. Each company runs completely isolated — its own database, its own API instance, its own frontend.",
   "main": "setup.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "node tests/run-all.js"
   },
   "keywords": [],
   "author": "",

@@ -2,6 +2,86 @@ import { useState, useEffect } from 'react';
 import api from '../api';
 import StatusBadge from '../components/ui/StatusBadge';
 
+const PROVISIONING_LABELS = {
+  pending: { label: 'Pending', status: 'pending' },
+  running: { label: 'Provisioning', status: 'pending' },
+  failed: { label: 'Provisioning failed', status: 'critical' },
+  awaiting_api: { label: 'Awaiting API', status: 'degraded' },
+  complete: { label: 'Provisioned', status: 'active' },
+  legacy: { label: 'Legacy record', status: 'draft' },
+};
+
+function ProvisioningBadge({ value }) {
+  const p = PROVISIONING_LABELS[value] || { label: value, status: '' };
+  return <StatusBadge status={p.status} label={p.label} />;
+}
+
+function ProvisioningResult({ result, onRetry, retrying, error, onClose }) {
+  const [copied, setCopied] = useState(false);
+  const { company, provisioning, initial_admin: admin } = result;
+  const done = provisioning.status === 'complete';
+  const failed = provisioning.status === 'failed';
+  const banner = done
+    ? { cls: 'bg-success-fill border-success-text/30 text-success-text', icon: 'check_circle', title: 'Company is active' }
+    : failed
+    ? { cls: 'bg-danger-fill border-danger-text/30 text-danger-text', icon: 'error', title: 'Provisioning did not finish' }
+    : { cls: 'bg-warning-fill border-warning-text/30 text-warning-text', icon: 'hourglass_top', title: 'Provisioned - waiting for the company API' };
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(admin.temporary_password);
+      setCopied(true);
+    } catch { /* clipboard unavailable: the password stays selectable on screen */ }
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className={`border rounded-xl p-4 flex items-start gap-3 ${banner.cls}`}>
+        <span className="material-symbols-outlined text-[26px]">{banner.icon}</span>
+        <div className="min-w-0">
+          <h3 className="font-table-cell-bold text-sm">{banner.title}</h3>
+          <div className="font-body-dense text-ink-900 text-xs mt-0.5 flex items-center gap-2 flex-wrap">{company.name} <ProvisioningBadge value={provisioning.status} /></div>
+          {provisioning.error && <p className="text-xs mt-1.5 break-words">{provisioning.error}</p>}
+          {provisioning.next_action && <p className="text-xs text-ink-900 mt-1.5 font-mono break-words">{provisioning.next_action}</p>}
+        </div>
+      </div>
+
+      {error && <div className="bg-danger-fill text-danger-text text-xs p-3 rounded-lg">{error}</div>}
+
+      {admin && (
+        <div className="bg-grey-100 rounded-xl p-4 border border-grey-300/80 space-y-2.5 text-xs">
+          <div className="flex items-center justify-between pb-2 border-b border-grey-300">
+            <span className="font-label-meta text-grey-600 uppercase">Initial Corporate HR login</span>
+            <span className="font-label-meta text-warning-text uppercase bg-warning-fill px-2 py-0.5 rounded font-bold">Shown once</span>
+          </div>
+          <div className="flex justify-between gap-3"><span className="text-grey-600">Email</span><span className="font-mono select-all break-all text-right">{admin.email}</span></div>
+          <div className="flex justify-between gap-3 items-center">
+            <span className="text-grey-600">Temporary password</span>
+            <span className="font-mono font-bold text-blue-700 select-all break-all text-right">{admin.temporary_password}</span>
+          </div>
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <span className="text-[10px] text-grey-600">It must be changed at first sign-in and cannot be shown again.</span>
+            <button type="button" onClick={copy} className="text-xs px-2.5 py-1 border border-grey-300 rounded hover:bg-grey-100 cursor-pointer">{copied ? 'Copied' : 'Copy'}</button>
+          </div>
+        </div>
+      )}
+
+      <div className="flex gap-2">
+        {!done && (
+          <button type="button" onClick={onRetry} disabled={retrying}
+            className="flex-1 border border-blue-700 text-blue-700 hover:bg-blue-100 py-2.5 rounded-lg text-xs uppercase tracking-wider font-semibold disabled:opacity-50 cursor-pointer">
+            {retrying ? 'Working...' : failed ? 'Retry provisioning' : 'Verify company API'}
+          </button>
+        )}
+        <button type="button" onClick={onClose}
+          className="flex-1 bg-blue-700 hover:bg-navy-900 text-surface-white py-2.5 rounded-lg text-xs uppercase tracking-wider font-semibold cursor-pointer">
+          {done ? 'Done' : 'Close'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function AddCompanyWizardModal({ onClose, onCreated }) {
   const [step, setStep] = useState(1);
   const [form, setForm] = useState({
@@ -27,10 +107,25 @@ function AddCompanyWizardModal({ onClose, onCreated }) {
     setLoading(true);
     try {
       const { data } = await api.post('/api/companies', form);
-      setResult(data);
+      setResult(data.data);
       onCreated();
     } catch (err) {
-      setError(err.response?.data?.error || 'Provisioning failed. Please verify unique name and domain.');
+      setError(err.response?.data?.message || 'Registration failed. Please check the details and try again.');
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleRetry() {
+    setError('');
+    setLoading(true);
+    try {
+      const { data } = await api.post(`/api/companies/${result.company.id}/provision`);
+      // keep a one-time admin password that was already shown in this session
+      setResult((prev) => ({ ...data.data, initial_admin: data.data.initial_admin || prev.initial_admin }));
+      onCreated();
+    } catch (err) {
+      setError(err.response?.data?.message || 'Retry failed.');
     } finally {
       setLoading(false);
     }
@@ -98,39 +193,7 @@ function AddCompanyWizardModal({ onClose, onCreated }) {
 
         <div className="p-6">
           {result ? (
-            <div className="space-y-4">
-              <div className="bg-success-fill border border-success-text/30 rounded-xl p-4 flex items-center gap-3">
-                <span className="material-symbols-outlined text-success-text text-[26px]">check_circle</span>
-                <div>
-                  <h3 className="font-table-cell-bold text-success-text text-sm">Tenant Cluster Provisioned!</h3>
-                  <p className="font-body-dense text-ink-900 text-xs mt-0.5">
-                    Dedicated database created and initial admin schema seeded successfully.
-                  </p>
-                </div>
-              </div>
-
-              <div className="bg-grey-100 rounded-xl p-4 border border-grey-300/80 space-y-2.5 text-xs font-mono">
-                <div className="flex items-center justify-between pb-2 border-b border-grey-300 font-sans">
-                  <span className="font-label-meta text-grey-600 uppercase">One-Time Security Token</span>
-                  <span className="font-label-meta text-warning-text uppercase bg-warning-fill px-2 py-0.5 rounded font-bold">
-                    Save Immediately
-                  </span>
-                </div>
-                {Object.entries(result.setup_info || {}).map(([k, v]) => (
-                  <div key={k} className="flex items-baseline justify-between gap-3">
-                    <span className="text-grey-600 font-sans uppercase text-[10px] tracking-wider w-32 shrink-0">{k}:</span>
-                    <span className="text-blue-700 font-bold break-all text-right select-all">{v}</span>
-                  </div>
-                ))}
-              </div>
-
-              <button
-                onClick={onClose}
-                className="w-full mt-2 bg-blue-700 hover:bg-navy-900 text-surface-white py-2.5 rounded-lg font-label-field text-xs uppercase tracking-wider font-semibold transition-colors shadow-sm cursor-pointer"
-              >
-                Complete Provisioning
-              </button>
-            </div>
+            <ProvisioningResult result={result} onRetry={handleRetry} retrying={loading} error={error} onClose={onClose} />
           ) : (
             <form onSubmit={handleProvision} className="space-y-4">
               {error && (
@@ -461,16 +524,28 @@ export default function Companies() {
     load();
   }, []);
 
-  async function suspend(id) {
-    if (!confirm('Suspend this company? Isolated API instances will block incoming requests until resumed.')) return;
-    await api.post(`/api/companies/${id}/suspend`);
-    load();
+  const [busyId, setBusyId] = useState(null);
+  const [notice, setNotice] = useState(null);
+
+  async function runAction(id, request, confirmText) {
+    if (confirmText && !confirm(confirmText)) return;
+    setBusyId(id);
+    setNotice(null);
+    try {
+      const { data } = await request();
+      setNotice({ ok: true, text: data.message || 'Done' });
+    } catch (err) {
+      setNotice({ ok: false, text: err.response?.data?.message || 'The request failed.' });
+    } finally {
+      setBusyId(null);
+      load();
+    }
   }
 
-  async function resume(id) {
-    await api.post(`/api/companies/${id}/resume`);
-    load();
-  }
+  const suspend = (id) => runAction(id, () => api.post(`/api/companies/${id}/suspend`),
+    'Suspend this company? Its API will block all requests until it is resumed. No data is deleted.');
+  const resume = (id) => runAction(id, () => api.post(`/api/companies/${id}/resume`));
+  const retryProvisioning = (id) => runAction(id, () => api.post(`/api/companies/${id}/provision`));
 
   const activeCount = companies.filter((c) => c.status === 'active').length;
   const suspendedCount = companies.filter((c) => c.status === 'suspended').length;
@@ -511,6 +586,9 @@ export default function Companies() {
       )}
 
       <div className="px-6 lg:px-8 py-6 space-y-6">
+        {notice && (
+          <div role="status" className={`text-xs p-3 rounded-lg border ${notice.ok ? 'bg-success-fill text-success-text border-success-text/30' : 'bg-danger-fill text-danger-text border-danger-text/30'}`}>{notice.text}</div>
+        )}
         {/* Metric Overview Row */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <div className="bg-surface-white rounded-xl border border-grey-300/80 p-5 shadow-sm flex items-center justify-between">
@@ -571,7 +649,8 @@ export default function Companies() {
                       <div className="flex-1 min-w-0">
                         <div className="flex items-center gap-2.5 flex-wrap">
                           <h3 className="font-title-sm text-ink-900 text-base">{c.name}</h3>
-                          <StatusBadge status={c.status} />
+                          <StatusBadge status={c.status === 'provisioning' ? 'pending' : c.status} label={c.status === 'provisioning' ? 'Provisioning' : undefined} />
+                          {c.provisioning_status && c.provisioning_status !== 'complete' && <ProvisioningBadge value={c.provisioning_status} />}
                         </div>
                         <div className="text-xs text-grey-600 font-mono mt-1 flex items-center gap-2">
                           <span>{c.admin_email}</span>
@@ -582,6 +661,13 @@ export default function Companies() {
                         </div>
                       </div>
                     </div>
+
+                    {c.status === 'provisioning' && (c.provisioning_error || c.next_action) && (
+                      <div className="text-xs text-grey-600 w-full lg:w-72 break-words">
+                        {c.provisioning_error && <div className="text-danger-text mb-1">{c.provisioning_error}</div>}
+                        {c.next_action && <div className="font-mono">{c.next_action}</div>}
+                      </div>
+                    )}
 
                     {/* Right: Metrics & Actions */}
                     <div className="flex flex-wrap items-center gap-6 lg:gap-8 flex-shrink-0 pt-2 lg:pt-0 border-t lg:border-t-0 border-grey-300/60">
@@ -613,28 +699,29 @@ export default function Companies() {
                         <div className="font-label-meta text-[10px] text-grey-600 uppercase">Pending</div>
                       </div>
 
-                      <div className="flex items-center gap-2">
-                        {c.status === 'active' ? (
+                      <div className="flex items-center gap-2 flex-wrap">
+                        {c.status === 'active' && (
                           <>
-                            <button
-                              onClick={() => setEditingCompany(c)}
-                              className="text-xs px-3 py-1.5 bg-blue-100 hover:bg-blue-700 hover:text-surface-white text-blue-700 border border-blue-700/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors cursor-pointer"
-                            >
+                            <button onClick={() => setEditingCompany(c)}
+                              className="text-xs px-3 py-1.5 bg-blue-100 hover:bg-blue-700 hover:text-surface-white text-blue-700 border border-blue-700/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors cursor-pointer">
                               Edit Company
                             </button>
-                            <button
-                              onClick={() => suspend(c.id)}
-                              className="text-xs px-3 py-1.5 bg-danger-fill hover:bg-danger-text hover:text-surface-white text-danger-text border border-danger-text/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors cursor-pointer"
-                            >
+                            <button onClick={() => suspend(c.id)} disabled={busyId === c.id}
+                              className="text-xs px-3 py-1.5 bg-danger-fill hover:bg-danger-text hover:text-surface-white text-danger-text border border-danger-text/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer">
                               Suspend Pod
                             </button>
                           </>
-                        ) : (
-                          <button
-                            onClick={() => resume(c.id)}
-                            className="text-xs px-3 py-1.5 bg-success-fill hover:bg-success-text hover:text-surface-white text-success-text border border-success-text/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors cursor-pointer"
-                          >
+                        )}
+                        {c.status === 'suspended' && (
+                          <button onClick={() => resume(c.id)} disabled={busyId === c.id}
+                            className="text-xs px-3 py-1.5 bg-success-fill hover:bg-success-text hover:text-surface-white text-success-text border border-success-text/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer">
                             Resume Pod
+                          </button>
+                        )}
+                        {c.status === 'provisioning' && (
+                          <button onClick={() => retryProvisioning(c.id)} disabled={busyId === c.id}
+                            className="text-xs px-3 py-1.5 bg-warning-fill hover:bg-warning-text hover:text-surface-white text-warning-text border border-warning-text/20 rounded-lg font-label-field font-semibold uppercase tracking-wider transition-colors disabled:opacity-50 cursor-pointer">
+                            {busyId === c.id ? 'Working...' : c.provisioning_status === 'awaiting_api' ? 'Verify API' : 'Retry provisioning'}
                           </button>
                         )}
                       </div>
