@@ -22,6 +22,8 @@ const auditRoutes = require('./routes/audit');
 const employeesRoutes = require('./routes/employees');
 const profileRoutes = require('./routes/profile');
 const notificationsRoutes = require('./routes/notifications');
+const policyRoutes = require('./routes/policy');
+const repaymentsRoutes = require('./routes/repayments');
 
 const app = express();
 const isDev = process.env.NODE_ENV !== 'production';
@@ -57,6 +59,8 @@ app.use('/api/audit', auditRoutes);
 app.use('/api/employees', employeesRoutes);
 app.use('/api/profile', profileRoutes);
 app.use('/api/notifications', notificationsRoutes);
+app.use('/api/policy', policyRoutes);
+app.use('/api/repayments', repaymentsRoutes);
 
 app.get('/health', (req, res) => {
   res.json({

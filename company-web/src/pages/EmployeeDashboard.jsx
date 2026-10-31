@@ -89,18 +89,35 @@ export default function EmployeeDashboard() {
 
       {data.approved_loans.length > 0 && (
         <div className="space-y-3">
-          <h2 className="font-title-sm text-ink-900">Approved loans</h2>
-          {data.approved_loans.map((l) => (
-            <Link key={l.id} to={`/applications/${l.id}`} className="block bg-surface-white rounded-xl border border-success-text/30 p-4 shadow-sm no-underline text-inherit">
-              <div className="flex items-center justify-between"><span className="font-table-cell-bold text-ink-900">{l.reference}</span><span className="text-[10px] font-bold uppercase text-success-text">Approved</span></div>
-              <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3 text-xs">
-                <div><dt className="text-grey-600">Requested</dt><dd className="font-semibold">{inr(l.requested_amount)}</dd></div>
-                <div><dt className="text-grey-600">Approved amount</dt><dd className="font-semibold">{inr(l.approved_amount)}</dd></div>
-                <div><dt className="text-grey-600">Interest rate</dt><dd className="font-semibold">{l.interest_rate != null ? `${l.interest_rate}%` : 'Not specified'}</dd></div>
-                <div><dt className="text-grey-600">Disbursement</dt><dd className="font-semibold">{l.disbursed_at ? new Date(l.disbursed_at).toLocaleDateString('en-IN') : 'Not disbursed yet'}</dd></div>
-              </dl>
-            </Link>
-          ))}
+          <h2 className="font-title-sm text-ink-900">My loans</h2>
+          {data.approved_loans.map((l) => {
+            const tone = l.status === 'approved' ? 'border-blue-600/40' : l.overdue_installments > 0 ? 'border-danger-text/40' : 'border-success-text/30';
+            return (
+              <Link key={l.id} to={`/applications/${l.id}`} className={`block bg-surface-white rounded-xl border ${tone} p-4 shadow-sm no-underline text-inherit`}>
+                <div className="flex items-center justify-between gap-3">
+                  <span className="font-table-cell-bold text-ink-900">{l.reference}</span>
+                  <span className="text-[10px] font-bold uppercase text-ink-900">
+                    {{ approved: 'Offer waiting for you', disbursement_pending: 'Awaiting disbursement', disbursed: 'Active', completed: 'Fully repaid' }[l.status]}
+                  </span>
+                </div>
+                <dl className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-3 text-xs">
+                  <div><dt className="text-grey-600">Requested</dt><dd className="font-semibold">{inr(l.requested_amount)}</dd></div>
+                  <div><dt className="text-grey-600">{l.status === 'disbursed' || l.status === 'completed' ? 'Disbursed' : 'Approved amount'}</dt><dd className="font-semibold">{inr(l.status === 'disbursed' || l.status === 'completed' ? l.disbursed_amount : l.approved_amount)}</dd></div>
+                  <div><dt className="text-grey-600">Rate · tenure</dt><dd className="font-semibold">{l.interest_rate != null ? `${Number(l.interest_rate)}% · ${l.tenure_months}m` : 'Not specified'}</dd></div>
+                  <div><dt className="text-grey-600">Monthly installment</dt><dd className="font-semibold">{inr(l.emi_amount)}</dd></div>
+                </dl>
+                {l.status === 'disbursed' && (
+                  <div className="mt-3 pt-3 border-t border-grey-300/60 grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+                    <div><div className="text-grey-600">Outstanding principal</div><div className="font-semibold">{inr(l.outstanding_principal)}</div></div>
+                    <div><div className="text-grey-600">Installments left</div><div className="font-semibold">{l.remaining_installments}</div></div>
+                    <div><div className="text-grey-600">Next due</div><div className="font-semibold">{l.next_due_date ? new Date(l.next_due_date).toLocaleDateString('en-IN') : '—'}</div></div>
+                    {l.overdue_installments > 0 && <div><div className="text-danger-text">Overdue</div><div className="font-semibold text-danger-text">{l.overdue_installments} installment(s)</div></div>}
+                  </div>
+                )}
+                {l.status === 'approved' && <p className="mt-3 text-xs text-blue-700 font-semibold">Review the terms and accept or decline ›</p>}
+              </Link>
+            );
+          })}
         </div>
       )}
 

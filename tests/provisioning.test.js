@@ -76,7 +76,7 @@ const stamp = Date.now();
     check('company DB has baseline tables + tenant_state + migrations recorded',
       ['users', 'customers', 'applications', 'documents', 'audit_log', 'tenant_state'].every(t => tables.includes(t)));
     const mig = (await own.query('select name from schema_migrations order by name')).rows.map(x => x.name);
-    check('baseline marks 001 applied; 002-004 applied on top', mig.join() === '001_align_schema_and_roles.sql,002_tenant_state.sql,003_employee_identity.sql,004_employee_portal.sql', mig.join());
+    check('baseline marks 001 applied; 002-005 applied on top', mig.join() === '001_align_schema_and_roles.sql,002_tenant_state.sql,003_employee_identity.sql,004_employee_portal.sql,005_loan_lifecycle.sql', mig.join());
     await own.query("insert into audit_log (company_id, action) values ('t','t')");
     let blocked = false; try { await own.query('delete from audit_log'); } catch { blocked = true; }
     check('new DB audit_log is append-only', blocked);

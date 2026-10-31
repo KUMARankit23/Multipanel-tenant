@@ -181,16 +181,16 @@ const PW = 'Passw0rd-phased1';
     check('employee sees the HR decision note and a full history', r.json.decision_note === 'Approved with a reduced amount' && r.json.history.map(h => h.to_status).join() === 'draft,submitted,more_information_required,submitted,under_review,approved', r.json.history.map(h => h.to_status).join());
     check('detail includes typed documents and an empty repayments list', r.json.documents.every(d => d.document_type) && Array.isArray(r.json.repayments) && r.json.repayments.length === 0);
     r = await call('GET', '/api/notifications', { token: te });
-    check('approval notification carries the note', r.json.data.some(n => n.type === 'application_approved' && n.body === 'Approved with a reduced amount'));
+    check('approval notification carries the note', r.json.data.some(n => n.type === 'application_approved' && /Approved with a reduced amount/.test(n.body || '') && /35,000/.test(n.body || '')));
     r = await call('GET', '/api/profile/overview', { token: te });
     check('overview lists the approved loan with approved terms', r.json.approved_loans.length === 1 && Number(r.json.approved_loans[0].approved_amount) === 35000);
 
     // repayment plumbing: only real rows are shown
     await db.query("insert into repayment_installments (company_id, application_id, installment_number, due_date, principal_amount, interest_amount, total_amount) values ('company_1',$1,1,current_date + 30,1000,50,1050)", [app1]);
     r = await call('GET', `/api/applications/${app1}`, { token: te });
-    check('a real repayment row appears on the application', r.json?.repayments?.length === 1 && Number(r.json.repayments[0].total_amount) === 1050);
+    check('a real repayment row appears on the application detail', r.json?.repayments?.length === 1 && Number(r.json.repayments[0].total_amount) === 1050);
     r = await call('GET', '/api/profile/overview', { token: te });
-    check('overview shows the next repayment from real data', r.json?.next_repayment?.installment_number === 1 && r.json.next_repayment.reference === ref1);
+    check('overview shows no next repayment for a loan that has not been disbursed', r.json?.next_repayment === null);
     await db.query('delete from repayment_installments where application_id=$1', [app1]);
 
     // reject path notification

@@ -74,9 +74,9 @@ router.get('/', async (req, res) => {
       `SELECT c.id, c.email, c.full_name, c.phone, c.employee_id, c.department, c.designation,
               c.monthly_salary, c.date_of_joining, c.status, c.created_at, c.employment_verified_at,
               COUNT(a.id) FILTER (WHERE a.status <> 'draft') AS total_applications,
-              COUNT(a.id) FILTER (WHERE a.status = 'approved') AS approved_loans,
+              COUNT(a.id) FILTER (WHERE a.decided_at IS NOT NULL AND a.status <> 'rejected') AS approved_loans,
               COUNT(a.id) FILTER (WHERE a.status IN ('submitted','under_review','more_information_required')) AS pending_loans,
-              COALESCE(SUM(a.loan_amount) FILTER (WHERE a.status = 'approved'), 0) AS total_approved_amount
+              COALESCE(SUM(COALESCE(a.approved_amount, a.loan_amount)) FILTER (WHERE a.decided_at IS NOT NULL AND a.status NOT IN ('rejected', 'cancelled')), 0) AS total_approved_amount
          FROM customers c
          LEFT JOIN applications a ON a.customer_id = c.id AND a.company_id = c.company_id
         WHERE ${where}

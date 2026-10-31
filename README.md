@@ -8,7 +8,7 @@ Corporate partners offer loans to their employees through a platform run by Indi
 | Role | Where | What they do |
 |---|---|---|
 | **Employee** | company-web → company-api | Apply for loans (7-step wizard with drafts), upload documents, track status, see notifications and approved terms. Sees only their own data. |
-| **Corporate HR** (`corporate_hr`) | company-web → company-api | Manages their company's employees (create, invite, import CSV, verify, deactivate), reviews and decides applications, reports, exports, company audit log. Sees only their own company. |
+| **Corporate HR** (`corporate_hr`) | company-web → company-api | Manages their company's employees (create, invite, import CSV, verify, deactivate), sets the company loan policy, reviews and decides applications with offer terms, records disbursements and received installments, repayments view, reports, exports, company audit log. Sees only their own company. |
 | **Super Admin** (`super_admin`) | control-web → control-api | Registers and provisions partner companies, suspends/resumes them, views platform audit log and aggregate dashboard. Has **no** access to individual employees' loans or documents. |
 
 ## Architecture
@@ -116,7 +116,7 @@ database.
 ## Tests
 
 ```bash
-# services running: control-api (4000), company 1 API (5001), company 2 API (5002)
+# five suites (security, provisioning, employees/reports, employee portal, loan lifecycle); services running: control-api (4000), company 1 API (5001), company 2 API (5002)
 TEST_HR_EMAIL=<company 1 HR email> TEST_HR_PASSWORD=<its password> npm test
 TEST_HR_EMAIL=... TEST_HR_PASSWORD=... node tests/run-all.js provisioning     # one suite
 ```
@@ -142,11 +142,12 @@ endpoint), `COMPANY_API_DIR`, `COMPANY_API_HOST`, `COMPANY_API_PORT_START`, `COM
 ## What is not built / needs your setup
 
 * **Email delivery** — invitation and password-reset links are shown to HR to pass on; nothing is emailed.
-* **Disbursement / lender integration** — nothing disburses money. `repayment_installments` exists and is read by the
-  employee screens, but only a future integration writes it. No loan products, eligibility scoring or interest offers exist.
+* **Bank / lender integration** — nothing moves money. Disbursement and installments are **recorded by Corporate HR** after the real
+  payment happened (with its reference); the platform then generates and tracks the repayment schedule. There are no loan
+  products or credit scoring; eligibility is only the company's own loan policy (Loan Policy page).
 * **Malware scanning** of uploads, **virus/AV integration**, and object storage (files live on local disk under `UPLOAD_DIR`).
 * **Process management** — the control plane writes a company's config but does not start its API process; use your
   process manager / deployment pipeline. Each company also needs its own company-web build (`VITE_API_URL`).
 * **HTTPS, secrets management, backups** are deployment concerns; see `docs/SECURITY.md`.
 
-More detail: `docs/API.md`, `docs/SECURITY.md`, `docs/IMPLEMENTATION_REPORT.md`.
+Full journey for each role (with diagrams): `docs/USER_FLOWS.md`. More detail: `docs/API.md`, `docs/SECURITY.md`, `docs/IMPLEMENTATION_REPORT.md`.

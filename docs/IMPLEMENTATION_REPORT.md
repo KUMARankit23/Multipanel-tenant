@@ -1,6 +1,6 @@
 # Implementation report
 
-Work was done in five phases on the existing codebase (same stack, three roles, database-per-company, company-specific APIs).
+Work was done in six phases (A-E plus the full loan lifecycle) on the existing codebase (same stack, three roles, database-per-company, company-specific APIs).
 Nothing is committed; all changes are in the working tree.
 
 ## 1. Files changed (by area)
@@ -19,6 +19,7 @@ Nothing is committed; all changes are in the working tree.
 * **Super Admin**: real, retryable provisioning (role, database, schema, first HR login, env file, health-gated activation); suspend/resume enforced in the company; platform audit; aggregate dashboard; CLI create/reset of the Super Admin.
 * **Corporate HR**: employee create / edit / deactivate / invite / verify employment / reset password; CSV bulk import with per-row validation; application review with state machine, required reasons, optional approved terms; reports (rates, amounts, participation, trend) and audited CSV export; HR account management; company audit log; search by reference/name/email/employee id.
 * **Employee**: 7-step wizard with draft save/resume, uploads with progress and removal, per-field errors, reference numbers; profile; employment verification gate; notifications (bell + dashboard); application timeline; requested vs approved terms; repayments display (real rows only); forced password change; invitation acceptance; HR-issued password reset.
+* **Full loan lifecycle (phase F)**: company loan policy (min/max amount, max tenure, salary multiple, advisory EMI limit) with employee eligibility; approval **requires recorded terms** (amount, rate, tenure) and computes the EMI; HR can revise terms or cancel an offer; the employee **accepts** or declines; HR **records the disbursement** (method, payment reference, amount, date) which generates the repayment schedule (reducing balance, integer-paise arithmetic, last installment clears the balance); HR **records each installment** received (in order, full amount, audited), marks overdue ones missed; the last installment **completes** the loan; employees can **withdraw** before disbursement and **discard drafts**; overdue is computed from due dates; HR collections page; loan-book figures in reports; notifications at every step; in-app password change.
 * **Platform**: per-process request correlation ids, uniform error responses, pagination clamps, login lockout, upload signature checks, immutable company audit log.
 
 ## 3. API endpoints
@@ -33,6 +34,7 @@ Behaviour changes to existing company routes: role names in tokens; `POST /appli
 | `company-migrations/001_align_schema_and_roles` | Align co2–co4 to the code's schema (legacy tables renamed `legacy_*`, data copied: 165 employees, 105 applications and their status history), consolidate roles, merge `audit_logs` into append-only `audit_log` |
 | `002_tenant_state` | Suspension flag table |
 | `003_employee_identity` | Unique `(company_id, employee_id)` |
+| `005_loan_lifecycle` | Offer/disbursement columns, unique payment reference per company, installment payment fields, `loan_policy` |
 | `004_employee_portal` | Verification columns, application reference numbers (sequence + backfill), financial/declaration fields, typed documents, `notifications`, `repayment_installments` |
 | `control-migrations/000_control_base` | Idempotent base control tables (fresh installs) |
 | `control-migrations/001_company_provisioning` | Provisioning state columns; secrets columns nullable |
@@ -58,15 +60,16 @@ demo credentials removed from the Super Admin UI and gated in the company UI, de
 | provisioning | **51 / 51** |
 | employees-and-reports | **75 / 75** |
 | employee-portal | **66 / 66** |
-| **Total** | **256 / 256** |
+| loan-lifecycle | **100 / 100** |
+| **Total** | **356 / 356** |
 
 Also run: production builds of both web apps (clean); a fresh-install check of the control plane on an empty database
-(migrations → first admin → password reset); manual browser walk-throughs of HR employee creation, invitation acceptance,
+(migrations → first admin → password reset); manual browser walk-through of the loan journey as each role (HR review and approval with terms, employee acceptance, HR disbursement, installment recording, HR repayments page, dashboards); manual browser walk-throughs of HR employee creation, invitation acceptance,
 role-based navigation, reports, and the full employee wizard (validation, draft resume, upload rejection, submit, tracking, notifications).
 
 **Not covered:** the real Super Admin password login (the suites sign a token with the control-api's code unless
 `TEST_SUPER_ADMIN_*` is set); native browser dialogs and the OS file picker (stubbed in the manual run); automated frontend /
-accessibility / responsive tests (none exist); load and multi-process concurrency beyond the two-request races tested; email.
+accessibility / responsive tests (none exist); email; load and multi-process concurrency beyond the two-request races tested; email.
 
 ## 7. Commands
 
@@ -76,8 +79,7 @@ See `README.md` ("First-time setup", "Running locally", "Tests"). Short form:
 
 ## 8. External integrations / configuration still required
 
-Email delivery (invitations, resets); a lender/disbursement integration (disbursement states, repayment schedule, loan products,
-eligibility); malware scanning and durable file storage; process management for company APIs and a web build per company;
+Email delivery (invitations, resets); a bank/lender integration if money movement should be initiated or confirmed automatically (today HR records disbursements and installments by hand); malware scanning and durable file storage; process management for company APIs and a web build per company;
 HTTPS and secrets management; scheduled backups; a restricted PostgreSQL role for provisioning; a producer for the
 `INTERNAL_METRICS_KEY` metrics push if the Super Admin dashboard should show live company totals.
 
@@ -86,8 +88,8 @@ HTTPS and secrets management; scheduled backups; a restricted PostgreSQL role fo
 Against the original specification, **not delivered**:
 
 * Super Admin: partnership application/approval workflow; company search/filter/sort and detail page; API-health indicators and live metrics on the dashboard (aggregates come from snapshots that nothing pushes yet; the four development companies are not registered in the control plane); managing other Super Admins in the product; audit actor filter and detail view; any "justified, audited" access to individual employee records (aggregate-only by design).
-* HR: loan-policy management (no such capability existed); self-service HR password reset.
-* Employee: in-app voluntary password change; `WITHDRAWN`, `DISBURSEMENT_PENDING`, `DISBURSED` states; idempotency key for draft creation (double-submit is protected, double-create of drafts is not).
+* HR: self-service HR password reset.
+* Employee: no idempotency key for draft creation (double-submit is protected; double-create of drafts is not). The loan flow has no late fees, penalty interest, partial payments, foreclosure or restructuring, and no lender-side decision step.
 * Quality: no automated frontend tests; accessibility and responsive layout checked only manually at limited widths.
 * Security residue: see `docs/SECURITY.md` — notably the **old committed secrets must be rotated**, tokens in `localStorage`, plaintext secrets in the four legacy control rows.
 * The ~45 older markdown files in the repo root are outdated; they were left in place.

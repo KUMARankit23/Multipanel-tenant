@@ -6,7 +6,12 @@ const STATUS_STYLE = {
   under_review: 'bg-warning-fill text-warning-text',
   more_information_required: 'bg-warning-fill text-warning-text',
   approved: 'bg-success-fill text-success-text',
+  disbursement_pending: 'bg-info-fill text-info-text',
+  disbursed: 'bg-success-fill text-success-text',
+  completed: 'bg-success-fill text-success-text',
   rejected: 'bg-danger-fill text-danger-text',
+  withdrawn: 'bg-grey-100 text-grey-600',
+  cancelled: 'bg-danger-fill text-danger-text',
 };
 
 const inr = (n) => (n === null || n === undefined ? '—' : `₹${Number(n).toLocaleString('en-IN')}`);
@@ -65,13 +70,18 @@ export default function Reports() {
     { label: 'Rejection rate', value: pct(m.rejection_rate), hint: `${summary.applications.rejected} rejected of ${m.decided} decided` },
     { label: 'Amount requested', value: inr(m.requested_amount), hint: `${inr(m.requested_amount_on_approved)} on approved applications` },
     { label: 'Approved amount recorded', value: inr(m.approved_amount), hint: m.approved_amount === null ? 'None recorded yet' : undefined },
+    { label: 'Disbursed (confirmed)', value: inr(m.disbursed_amount), hint: `${summary.applications.disbursed} active, ${summary.applications.completed} repaid` },
+    { label: 'Outstanding principal', value: inr(summary.book.outstanding_principal), hint: `${summary.book.active_loans} active loan(s); ${inr(summary.book.collected)} collected` },
+    { label: 'Overdue', value: summary.book.overdue_installments, hint: `${inr(summary.book.overdue_amount)} past due` },
     { label: 'Employee participation', value: pct(m.participation_rate), hint: `${m.participating_employees} of ${m.active_employees} active employees applied` },
   ];
 
   const statusRows = summary && [
     ['submitted', summary.applications.submitted], ['under_review', summary.applications.under_review],
-    ['more_information_required', summary.applications.more_info_required], ['approved', summary.applications.approved],
-    ['rejected', summary.applications.rejected],
+    ['more_information_required', summary.applications.more_info_required], ['approved', summary.applications.awaiting_acceptance],
+    ['disbursement_pending', summary.applications.awaiting_disbursement], ['disbursed', summary.applications.disbursed],
+    ['completed', summary.applications.completed], ['rejected', summary.applications.rejected],
+    ['withdrawn', summary.applications.withdrawn], ['cancelled', summary.applications.cancelled],
   ];
 
   return (
@@ -111,7 +121,7 @@ export default function Reports() {
         ) : summary && (
           <>
             <p className="text-[11px] text-grey-600">Draft applications are private to the employee and are not included in any figure or export. Rates use decided (approved + rejected) applications.</p>
-            <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+            <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
               {cards.map((c) => (
                 <div key={c.label} className="bg-surface-white rounded-xl border border-grey-300 p-4 shadow-sm">
                   <div className="text-[10px] uppercase text-grey-600 font-label-meta">{c.label}</div>

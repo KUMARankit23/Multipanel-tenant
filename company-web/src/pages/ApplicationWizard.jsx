@@ -48,6 +48,7 @@ export default function ApplicationWizard() {
   const [progress, setProgress] = useState({}); // doc type -> percent while uploading
   const [done, setDone] = useState(null); // { reference } after submit
   const [problems, setProblems] = useState([]);
+  const [elig, setElig] = useState(null); // the employer's loan policy as it applies to this employee
   const fileRefs = useRef({});
 
   // ---------- load profile (+ draft when resuming) ----------
@@ -56,6 +57,7 @@ export default function ApplicationWizard() {
       try {
         const p = (await api.get('/api/profile')).data;
         setProfile(p);
+        api.get('/api/policy/eligibility').then((r) => setElig(r.data)).catch(() => {});
         setPersonal({ phone: p.phone || '', address: p.address || '', date_of_birth: p.date_of_birth ? String(p.date_of_birth).slice(0, 10) : '', pan_number: p.pan_number || '' });
         let start = 1;
         const profileComplete = p.phone && p.address && p.date_of_birth && p.pan_number;
@@ -103,6 +105,12 @@ export default function ApplicationWizard() {
     if (loan.loan_purpose.trim().length < 3) e.loan_purpose = 'Describe the purpose (at least 3 characters)';
     const t = Number(loan.loan_tenure_months);
     if (!Number.isInteger(t) || t < 1 || t > 600) e.loan_tenure_months = 'Enter a tenure in months (1-600)';
+    if (elig?.configured) {
+      const amt = Number(loan.loan_amount);
+      if (elig.min_amount != null && amt < Number(elig.min_amount)) e.loan_amount = e.loan_amount || `The minimum is ${inr(elig.min_amount)}`;
+      if (elig.max_eligible_amount != null && amt > Number(elig.max_eligible_amount)) e.loan_amount = e.loan_amount || `You can request up to ${inr(elig.max_eligible_amount)}`;
+      if (elig.max_tenure_months != null && t > Number(elig.max_tenure_months)) e.loan_tenure_months = e.loan_tenure_months || `The maximum tenure is ${elig.max_tenure_months} months`;
+    }
     if (Object.keys(e).length) { setErrors(e); return false; }
     const body = { loan_amount: Number(loan.loan_amount), loan_purpose: loan.loan_purpose.trim(), loan_tenure_months: t };
     if (appId) {
@@ -302,6 +310,18 @@ export default function ApplicationWizard() {
         {step === 3 && (
           <>
             <h2 className="font-title-sm text-ink-900">Loan requirements</h2>
+            {elig && (
+              <div role="note" className="text-xs bg-blue-50 border border-blue-200 rounded-lg p-3 text-ink-900">
+                {!elig.configured ? 'Your employer has not set limits. They review every request individually.' : (
+                  <ul className="space-y-0.5">
+                    {elig.max_eligible_amount != null && <li>You can request up to <strong>{inr(elig.max_eligible_amount)}</strong>{elig.salary_multiple != null ? ` (${elig.salary_multiple} × your monthly salary on record)` : ''}.</li>}
+                    {elig.salary_missing && <li className="text-warning-text">Your monthly salary is not on record, so your limit cannot be calculated. Ask your HR team to add it.</li>}
+                    {elig.min_amount != null && <li>Minimum amount: {inr(elig.min_amount)}.</li>}
+                    {elig.max_tenure_months != null && <li>Maximum tenure: {elig.max_tenure_months} months.</li>}
+                  </ul>
+                )}
+              </div>
+            )}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <Field label="Amount needed (₹) *" error={errors.loan_amount}><input type="number" min="1" className={inputCls(errors.loan_amount)} value={loan.loan_amount} onChange={(e) => setLoan((l) => ({ ...l, loan_amount: e.target.value }))} /></Field>
               <Field label="Repayment tenure (months) *" error={errors.loan_tenure_months}><input type="number" min="1" max="600" className={inputCls(errors.loan_tenure_months)} value={loan.loan_tenure_months} onChange={(e) => setLoan((l) => ({ ...l, loan_tenure_months: e.target.value }))} /></Field>

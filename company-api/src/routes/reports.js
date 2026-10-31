@@ -41,12 +41,19 @@ router.get('/summary', async (req, res) => {
       `SELECT COUNT(*) AS total,
               COUNT(*) FILTER (WHERE status = 'submitted') AS submitted,
               COUNT(*) FILTER (WHERE status = 'under_review') AS under_review,
-              COUNT(*) FILTER (WHERE status = 'approved') AS approved,
+              COUNT(*) FILTER (WHERE (decided_at IS NOT NULL AND status <> 'rejected')) AS approved,
               COUNT(*) FILTER (WHERE status = 'rejected') AS rejected,
               COUNT(*) FILTER (WHERE status = 'more_information_required') AS more_info_required,
+              COUNT(*) FILTER (WHERE status = 'approved') AS awaiting_acceptance,
+              COUNT(*) FILTER (WHERE status = 'disbursement_pending') AS awaiting_disbursement,
+              COUNT(*) FILTER (WHERE status = 'disbursed') AS disbursed,
+              COUNT(*) FILTER (WHERE status = 'completed') AS completed,
+              COUNT(*) FILTER (WHERE status = 'withdrawn') AS withdrawn,
+              COUNT(*) FILTER (WHERE status = 'cancelled') AS cancelled,
               COALESCE(SUM(loan_amount), 0) AS requested_amount,
-              COALESCE(SUM(loan_amount) FILTER (WHERE status = 'approved'), 0) AS requested_amount_on_approved,
-              SUM(approved_amount) FILTER (WHERE status = 'approved') AS approved_amount,
+              COALESCE(SUM(loan_amount) FILTER (WHERE (decided_at IS NOT NULL AND status <> 'rejected')), 0) AS requested_amount_on_approved,
+              SUM(approved_amount) FILTER (WHERE (decided_at IS NOT NULL AND status <> 'rejected') AND status <> 'cancelled') AS approved_amount,
+              COALESCE(SUM(disbursed_amount) FILTER (WHERE disbursed_at IS NOT NULL), 0) AS disbursed_amount,
               COUNT(DISTINCT customer_id) AS participating_employees
          FROM applications WHERE ${f.where}`, f.params);
 
@@ -64,11 +71,21 @@ router.get('/summary', async (req, res) => {
     const trend = await pool.query(
       `SELECT to_char(date_trunc('month', created_at), 'YYYY-MM') AS month,
               COUNT(*) AS submitted,
-              COUNT(*) FILTER (WHERE status = 'approved') AS approved,
+              COUNT(*) FILTER (WHERE (decided_at IS NOT NULL AND status <> 'rejected')) AS approved,
               COUNT(*) FILTER (WHERE status = 'rejected') AS rejected,
               COALESCE(SUM(loan_amount), 0) AS requested_amount
          FROM applications WHERE ${trendWhere}
         GROUP BY 1 ORDER BY 1`, f.params);
+
+    // The loan book: what is outstanding and what has been collected (current state, not date-filtered).
+    const book = (await pool.query(
+      `SELECT COUNT(DISTINCT a.id) FILTER (WHERE a.status = 'disbursed') AS active_loans,
+              COALESCE(SUM(r.principal_amount) FILTER (WHERE a.status = 'disbursed' AND r.status <> 'paid'), 0) AS outstanding_principal,
+              COALESCE(SUM(r.paid_amount) FILTER (WHERE r.status = 'paid'), 0) AS collected,
+              COUNT(*) FILTER (WHERE a.status = 'disbursed' AND r.status <> 'paid' AND r.due_date < CURRENT_DATE) AS overdue_installments,
+              COALESCE(SUM(r.total_amount) FILTER (WHERE a.status = 'disbursed' AND r.status <> 'paid' AND r.due_date < CURRENT_DATE), 0) AS overdue_amount
+         FROM repayment_installments r JOIN applications a ON a.id = r.application_id AND a.company_id = r.company_id
+        WHERE r.company_id = $1`, [COMPANY_ID])).rows[0];
 
     const c = counts.rows[0];
     const total = parseInt(c.total, 10);
@@ -81,7 +98,13 @@ router.get('/summary', async (req, res) => {
     res.json({
       applications: {
         total: c.total, submitted: c.submitted, under_review: c.under_review, approved: c.approved,
-        rejected: c.rejected, more_info_required: c.more_info_required
+        rejected: c.rejected, more_info_required: c.more_info_required,
+        awaiting_acceptance: c.awaiting_acceptance, awaiting_disbursement: c.awaiting_disbursement, disbursed: c.disbursed,
+        completed: c.completed, withdrawn: c.withdrawn, cancelled: c.cancelled
+      },
+      book: {
+        active_loans: Number(book.active_loans), outstanding_principal: Number(book.outstanding_principal), collected: Number(book.collected),
+        overdue_installments: Number(book.overdue_installments), overdue_amount: Number(book.overdue_amount)
       },
       total_customers: parseInt(staff.rows[0].total, 10),
       metrics: {
@@ -91,6 +114,7 @@ router.get('/summary', async (req, res) => {
         requested_amount: num(c.requested_amount),
         requested_amount_on_approved: num(c.requested_amount_on_approved),
         approved_amount: num(c.approved_amount),       // null when no approved amount has been recorded
+        disbursed_amount: num(c.disbursed_amount),    // only amounts HR has confirmed as sent
         participating_employees: participating,
         active_employees: activeEmployees,
         participation_rate: rate(participating, activeEmployees),

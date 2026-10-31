@@ -97,8 +97,8 @@ router.get('/overview', requireEmployee, async (req, res) => {
   try {
     const prof = (await pool.query(PROFILE_SQL, [req.user.id, COMPANY_ID])).rows[0];
     const apps = (await pool.query(
-      `SELECT id, reference, status, loan_amount, approved_amount, interest_rate, loan_tenure_months, loan_purpose,
-              decided_at, disbursed_at, updated_at, created_at
+      `SELECT id, reference, status, loan_amount, approved_amount, interest_rate, loan_tenure_months, approved_tenure_months, emi_amount,
+              disbursed_amount, loan_purpose, decided_at, disbursed_at, first_due_date, updated_at, created_at
          FROM applications WHERE customer_id = $1 AND company_id = $2 ORDER BY created_at DESC`,
       [req.user.id, COMPANY_ID])).rows;
     const unread = (await pool.query(
@@ -107,8 +107,17 @@ router.get('/overview', requireEmployee, async (req, res) => {
     const nextRepayment = (await pool.query(
       `SELECT r.installment_number, r.due_date, r.total_amount, a.reference
          FROM repayment_installments r JOIN applications a ON a.id = r.application_id
-        WHERE a.customer_id = $1 AND r.company_id = $2 AND r.status = 'scheduled'
+        WHERE a.customer_id = $1 AND r.company_id = $2 AND a.status = 'disbursed' AND r.status <> 'paid'
         ORDER BY r.due_date LIMIT 1`, [req.user.id, COMPANY_ID])).rows[0] || null;
+    const LOAN_STATUSES = ['approved', 'disbursement_pending', 'disbursed', 'completed'];
+    const loanIds = apps.filter((a) => LOAN_STATUSES.includes(a.status)).map((a) => a.id);
+    const books = loanIds.length ? (await pool.query(
+      `SELECT application_id, COUNT(*) FILTER (WHERE status <> 'paid') AS remaining,
+              COUNT(*) FILTER (WHERE status <> 'paid' AND due_date < CURRENT_DATE) AS overdue,
+              COALESCE(SUM(principal_amount) FILTER (WHERE status <> 'paid'), 0) AS outstanding_principal,
+              MIN(due_date) FILTER (WHERE status <> 'paid') AS next_due_date
+         FROM repayment_installments WHERE company_id = $1 AND application_id = ANY($2) GROUP BY application_id`, [COMPANY_ID, loanIds])).rows : [];
+    const bookOf = (id) => books.find((b) => b.application_id === id);
 
     const missing = ['phone', 'address', 'date_of_birth', 'pan_number'].filter(k => !prof[k]);
     const verified = !!prof.employment_verified_at;
@@ -121,6 +130,15 @@ router.get('/overview', requireEmployee, async (req, res) => {
     for (const a of apps.filter(x => x.status === 'more_information_required')) {
       actions.push({ type: 'more_info', text: `Your employer needs more information on ${a.reference}`, link: `/applications/${a.id}` });
     }
+    for (const a of apps.filter(x => x.status === 'approved')) {
+      actions.push({ type: 'offer', text: `Review and accept your loan offer ${a.reference}`, link: `/applications/${a.id}` });
+    }
+    for (const a of apps.filter(x => x.status === 'disbursement_pending')) {
+      actions.push({ type: 'info', text: `${a.reference}: waiting for your employer to confirm the disbursement`, link: `/applications/${a.id}` });
+    }
+    for (const a of apps.filter(x => x.status === 'disbursed' && Number(bookOf(x.id)?.overdue) > 0)) {
+      actions.push({ type: 'overdue', text: `${a.reference} has ${bookOf(a.id).overdue} overdue installment(s). Please contact your HR team.`, link: `/applications/${a.id}` });
+    }
     for (const a of apps.filter(x => x.status === 'draft')) {
       actions.push({ type: 'draft', text: `Finish and submit your draft ${a.reference}`, link: `/applications/${a.id}/edit` });
     }
@@ -132,9 +150,15 @@ router.get('/overview', requireEmployee, async (req, res) => {
         department: prof.department, designation: prof.designation, date_of_joining: prof.date_of_joining },
       profile_missing: missing,
       applications: { total: apps.length, by_status: byStatus, recent: apps.slice(0, 5) },
-      approved_loans: apps.filter(a => a.status === 'approved').map(a => ({
-        id: a.id, reference: a.reference, requested_amount: a.loan_amount, approved_amount: a.approved_amount,
-        interest_rate: a.interest_rate, tenure_months: a.loan_tenure_months, decided_at: a.decided_at, disbursed_at: a.disbursed_at })),
+      approved_loans: apps.filter(a => LOAN_STATUSES.includes(a.status)).map(a => {
+        const b = bookOf(a.id);
+        return {
+          id: a.id, reference: a.reference, status: a.status, requested_amount: a.loan_amount, approved_amount: a.approved_amount,
+          interest_rate: a.interest_rate, tenure_months: a.approved_tenure_months || a.loan_tenure_months, emi_amount: a.emi_amount,
+          decided_at: a.decided_at, disbursed_at: a.disbursed_at, disbursed_amount: a.disbursed_amount,
+          outstanding_principal: b ? Number(b.outstanding_principal) : null, remaining_installments: b ? Number(b.remaining) : null,
+          overdue_installments: b ? Number(b.overdue) : null, next_due_date: b ? b.next_due_date : null };
+      }),
       next_repayment: nextRepayment,
       unread_notifications: parseInt(unread, 10),
       actions

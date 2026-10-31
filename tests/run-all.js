@@ -15,6 +15,7 @@ const SUITES = [
   ['provisioning', 'Company registration, retry, activation, suspension, isolation'],
   ['employees-and-reports', 'Employee management, invitations, CSV import, reports, export'],
   ['employee-portal', 'Verification, profile, submission rules, notifications, reset'],
+  ['loan-lifecycle', 'Loan policy, approval terms, acceptance, disbursement, repayments, completion, side paths'],
 ];
 const REQUIRED_APIS = [['control-api', 'http://localhost:4000/health'], ['company 1 API', 'http://localhost:5001/health'], ['company 2 API', 'http://localhost:5002/health']];
 

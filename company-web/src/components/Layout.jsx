@@ -22,7 +22,9 @@ export default function Layout() {
     { to: '/profile',      icon: 'person',      label: 'My Profile', show: !isStaff },
     { to: '/applications', icon: 'lan',         label: isStaff ? 'Underwriting Pipeline' : 'My Facility Requests', show: true },
     { to: '/employees',    icon: 'badge',       label: 'Employee Roster', show: isStaff },
+    { to: '/repayments',   icon: 'payments',    label: 'Repayments', show: isStaff },
     { to: '/reports',      icon: 'monitoring',  label: 'Portfolio Reports', show: isStaff },
+    { to: '/policy',       icon: 'rule',        label: 'Loan Policy', show: isStaff },
     { to: '/users',        icon: 'manage_accounts', label: 'HR Accounts', show: isStaff },
     { to: '/audit',        icon: 'policy',      label: 'Tenant Audit Vault', show: isAdmin },
   ];

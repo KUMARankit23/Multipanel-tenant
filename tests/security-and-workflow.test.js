@@ -165,7 +165,7 @@ const PW = 'Passw0rd-test1';
   await call(C1, 'POST', `/api/applications/${app2}/submit`, { token: ta });
   await call(C1, 'POST', `/api/applications/${app2}/decision`, { token: hr, body: { action: 'review' } });
   const [d1, d2] = await Promise.all([
-    call(C1, 'POST', `/api/applications/${app2}/decision`, { token: hr, body: { action: 'approve', note: 'ok' } }),
+    call(C1, 'POST', `/api/applications/${app2}/decision`, { token: hr, body: { action: 'approve', note: 'ok', approved_amount: 20000, interest_rate: 10 } }),
     call(C1, 'POST', `/api/applications/${app2}/decision`, { token: hr, body: { action: 'reject', note: 'conflicting' } })]);
   check('concurrent approve vs reject: exactly one wins', [d1.status, d2.status].sort().join() === '200,409', `${d1.status},${d2.status}`);
   const fin = await db.query('select status from applications where id=$1', [app2]);

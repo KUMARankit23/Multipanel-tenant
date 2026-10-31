@@ -10,6 +10,8 @@ import Applications from './pages/Applications';
 import ApplicationDetail from './pages/ApplicationDetail';
 import ApplicationWizard from './pages/ApplicationWizard';
 import Profile from './pages/Profile';
+import LoanPolicy from './pages/LoanPolicy';
+import Repayments from './pages/Repayments';
 import Users from './pages/Users';
 import Reports from './pages/Reports';
 import AuditLog from './pages/AuditLog';
@@ -76,6 +78,8 @@ export default function App() {
             <Route path="employees" element={<StaffRoute><Employees /></StaffRoute>} />
             <Route path="users" element={<StaffRoute><Users /></StaffRoute>} />
             <Route path="reports" element={<StaffRoute><Reports /></StaffRoute>} />
+            <Route path="repayments" element={<StaffRoute><Repayments /></StaffRoute>} />
+            <Route path="policy" element={<StaffRoute><LoanPolicy /></StaffRoute>} />
             <Route path="audit" element={<AdminRoute><AuditLog /></AdminRoute>} />
           </Route>
         </Routes>

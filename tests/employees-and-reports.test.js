@@ -220,20 +220,20 @@ const PW = 'Passw0rd-phasec1';
     const app1 = await mkApp(tA, '=1+1 formula purpose', 10000);
     const app2 = await mkApp(tI1, 'Second purpose', 30000);
     await call('POST', `/api/applications/${app1}/decision`, { token: hr, body: { action: 'review' } });
-    await call('POST', `/api/applications/${app1}/decision`, { token: hr, body: { action: 'approve', note: 'ok' } });
+    await call('POST', `/api/applications/${app1}/decision`, { token: hr, body: { action: 'approve', note: 'ok', approved_amount: 10000, interest_rate: 12 } });
     await call('POST', `/api/applications/${app2}/decision`, { token: hr, body: { action: 'review' } });
     await call('POST', `/api/applications/${app2}/decision`, { token: hr, body: { action: 'reject', note: 'policy limit exceeded' } });
     const draftId = (await call('POST', '/api/applications', { token: tA, body: { loan_amount: 999, loan_purpose: 'private draft' } })).json.id;
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = (await db.query('select current_date::text d')).rows[0].d; // the database's own date (UTC and local dates differ around midnight)
     r = await call('GET', `/api/reports/summary?from=${today}&to=${today}`, { token: hr });
     const m = r.json?.metrics;
     check('summary: counts for today include our approved + rejected (drafts excluded)',
       r.status === 200 && Number(r.json.applications.approved) >= 1 && Number(r.json.applications.rejected) >= 1, r.text.slice(0, 300));
     check('summary: approval/rejection rate computed from decided applications',
       m && m.decided >= 2 && m.approval_rate === Math.round((Number(r.json.applications.approved) / m.decided) * 1000) / 10 && m.approval_rate + m.rejection_rate === 100, JSON.stringify(m));
-    check('summary: requested amounts exclude drafts; approved_amount null when not recorded',
-      m && m.requested_amount >= 40000 && m.requested_amount_on_approved >= 10000 && m.approved_amount === null, JSON.stringify(m));
+    check('summary: requested amounts exclude drafts; approved amount reflects recorded terms',
+      m && m.requested_amount >= 40000 && m.requested_amount_on_approved >= 10000 && m.approved_amount >= 10000, JSON.stringify(m));
     check('summary: participation + trend present', m?.participating_employees >= 2 && m.active_employees >= 2 && r.json.trend.length >= 1 && r.json.trend.at(-1).month === today.slice(0, 7), JSON.stringify(r.json?.trend));
     r = await call('GET', '/api/reports/summary?from=garbage', { token: hr });
     check('bad date filter -> 400', r.status === 400);

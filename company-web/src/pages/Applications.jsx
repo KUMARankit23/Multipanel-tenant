@@ -4,12 +4,17 @@ import api from '../api';
 import StatusBadge from '../components/ui/StatusBadge';
 
 const STATUS_TABS = [
-  { id: '', label: 'All Facilities' },
-  { id: 'under_review', label: 'Underwriting' },
-  { id: 'submitted', label: 'Intake Queue' },
-  { id: 'approved', label: 'Sanctioned' },
-  { id: 'more_information_required', label: 'Info Pending' },
-  { id: 'rejected', label: 'Declined' },
+  { id: '', label: 'All' },
+  { id: 'submitted', label: 'Submitted' },
+  { id: 'under_review', label: 'In review' },
+  { id: 'more_information_required', label: 'Info needed' },
+  { id: 'approved', label: 'Offer made' },
+  { id: 'disbursement_pending', label: 'To disburse' },
+  { id: 'disbursed', label: 'Active loans' },
+  { id: 'completed', label: 'Repaid' },
+  { id: 'rejected', label: 'Rejected' },
+  { id: 'withdrawn', label: 'Withdrawn' },
+  { id: 'cancelled', label: 'Cancelled' },
 ];
 
 export default function Applications() {

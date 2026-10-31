@@ -90,7 +90,7 @@ function StaffDashboard() {
             <h3 className="font-label-field text-ink-900 text-xs font-semibold uppercase tracking-wider mb-4">
               Quick Statistics
             </h3>
-            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-4">
+            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
               {[
                 {
                   label: 'Total',
@@ -124,6 +124,27 @@ function StaffDashboard() {
                   label: 'Rejected',
                   value: summary.applications?.rejected,
                   icon: 'cancel',
+                  color: 'from-red-600 to-red-700',
+                  textColor: 'text-red-700',
+                },
+                {
+                  label: 'Awaiting Acceptance',
+                  value: summary.applications?.awaiting_acceptance,
+                  icon: 'handshake',
+                  color: 'from-teal-600 to-teal-700',
+                  textColor: 'text-teal-700',
+                },
+                {
+                  label: 'To Disburse',
+                  value: summary.applications?.awaiting_disbursement,
+                  icon: 'account_balance_wallet',
+                  color: 'from-indigo-600 to-indigo-700',
+                  textColor: 'text-indigo-700',
+                },
+                {
+                  label: 'Overdue Installments',
+                  value: summary.book?.overdue_installments,
+                  icon: 'warning',
                   color: 'from-red-600 to-red-700',
                   textColor: 'text-red-700',
                 },

@@ -5,6 +5,36 @@ const inputCls = (err) => `w-full px-3 py-2 bg-surface-white border rounded-lg t
 
 // An employee's own profile. Contact and identity details are editable; employment records are
 // maintained by HR and shown read-only.
+function PasswordSection() {
+  const [f, setF] = useState({ current_password: '', new_password: '', confirm: '' });
+  const [msg, setMsg] = useState(null);
+  const [busy, setBusy] = useState(false);
+  async function submit(e) {
+    e.preventDefault();
+    setMsg(null);
+    if (f.new_password !== f.confirm) { setMsg({ ok: false, text: 'The new passwords do not match.' }); return; }
+    setBusy(true);
+    try {
+      await api.post('/api/auth/change-password', { current_password: f.current_password, new_password: f.new_password });
+      setMsg({ ok: true, text: 'Password changed.' }); setF({ current_password: '', new_password: '', confirm: '' });
+    } catch (err) { setMsg({ ok: false, text: err.response?.data?.error || 'Could not change the password' }); }
+    finally { setBusy(false); }
+  }
+  const set = (k) => (e) => setF((x) => ({ ...x, [k]: e.target.value }));
+  return (
+    <form onSubmit={submit} className="bg-surface-white rounded-xl border border-grey-300 shadow-sm p-6 space-y-4">
+      <h2 className="font-title-sm text-ink-900">Change password</h2>
+      {msg && <div role={msg.ok ? 'status' : 'alert'} className={`text-xs p-3 rounded-lg ${msg.ok ? 'bg-success-fill text-success-text' : 'bg-danger-fill text-danger-text'}`}>{msg.text}</div>}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <label className="text-xs font-semibold text-ink-900">Current password<input type="password" autoComplete="current-password" required value={f.current_password} onChange={set('current_password')} className={`mt-1 font-normal ${inputCls()}`} /></label>
+        <label className="text-xs font-semibold text-ink-900">New password<input type="password" autoComplete="new-password" required minLength={8} maxLength={72} value={f.new_password} onChange={set('new_password')} className={`mt-1 font-normal ${inputCls()}`} /></label>
+        <label className="text-xs font-semibold text-ink-900">Confirm new password<input type="password" autoComplete="new-password" required value={f.confirm} onChange={set('confirm')} className={`mt-1 font-normal ${inputCls()}`} /></label>
+      </div>
+      <button disabled={busy} className="px-6 py-2 bg-blue-700 hover:bg-navy-900 text-surface-white rounded-lg text-xs font-semibold uppercase disabled:opacity-50">{busy ? 'Saving...' : 'Change password'}</button>
+    </form>
+  );
+}
+
 export default function Profile() {
   const [profile, setProfile] = useState(null);
   const [form, setForm] = useState({ phone: '', address: '', date_of_birth: '', pan_number: '' });
@@ -68,6 +98,7 @@ export default function Profile() {
         </div>
         <button disabled={saving} className="px-6 py-2 bg-blue-700 hover:bg-navy-900 text-surface-white rounded-lg text-xs font-semibold uppercase disabled:opacity-50">{saving ? 'Saving...' : 'Save changes'}</button>
       </form>
+      <PasswordSection />
     </div>
   );
 }

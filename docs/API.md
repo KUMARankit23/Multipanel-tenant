@@ -25,11 +25,17 @@ Lists are paginated with `?page=&limit=` (default 20, max 100; audit max 200) an
 | `GET /api/profile/overview` | E | Dashboard data: verification, missing profile fields, counts, actions, approved loans, next repayment, unread count |
 | `GET /api/notifications` · `POST /api/notifications/:id/read` · `POST /api/notifications/read-all` | E | Own notifications |
 | `GET /api/applications` | E (own, incl. drafts) / HR (company, no drafts) | `?status=&search=` (reference, name, email, employee id) |
-| `GET /api/applications/:id` | E (own) / HR | Detail with history, typed documents, repayments |
+| `GET /api/applications/:id` | E (own) / HR | Detail with history, typed documents, repayment schedule (+ `loan_summary`, HR also gets `policy_check`) |
 | `POST /api/applications` | E | Create draft `{loan_amount, loan_purpose, loan_tenure_months?, …}` |
 | `PUT /api/applications/:id` | E | Edit while `draft` / `more_information_required` (incl. financials, `accept_declaration`) |
 | `POST /api/applications/:id/submit` | E | Locks the row; 403 `EMPLOYMENT_NOT_VERIFIED`; 422 `INCOMPLETE` with `problems[]` |
-| `POST /api/applications/:id/decision` | HR | `{action: review\|approve\|reject\|more_info, note?, approved_amount?, interest_rate?}`; reason (≥5 chars) required for reject / more_info |
+| `POST /api/applications/:id/decision` | HR | `{action, note?, …}`: `review`, `approve` (**requires** `approved_amount` ≤ requested and `interest_rate`; optional `approved_tenure_months`; EMI is calculated), `reject`, `more_info`, `revise_terms` (only before acceptance), `cancel` (approved / awaiting disbursement). A reason (≥5 chars) is required for reject, more_info and cancel |
+| `POST /api/applications/:id/accept-offer` | E | Accept the approved terms → `disbursement_pending` (409 `TERMS_MISSING` if HR has not recorded them) |
+| `POST /api/applications/:id/withdraw` | E | `{reason?}` withdraw (or decline an offer) at any step before disbursement |
+| `DELETE /api/applications/:id` | E | Discard an own **draft** and its documents |
+| `POST /api/applications/:id/disburse` | HR | **Records** that funds were sent: `{method, reference, amount?, disbursed_on?, first_due_date?}`; creates the repayment schedule. 409 unless the employee accepted; reference unique per company |
+| `POST /api/applications/:id/installments/:n/pay` | HR | Record installment *n* received `{paid_on?, reference?}`; in order, full amount only; the last one completes the loan |
+| `POST /api/applications/:id/installments/:n/miss` | HR | Mark an overdue unpaid installment as missed |
 | `POST /api/documents/:applicationId` | E | multipart `file` (+ `document_type`): PDF/JPG/PNG ≤ 5 MB, signature-checked |
 | `DELETE /api/documents/:applicationId/:documentId` | E | While editable |
 | `GET /api/documents/:applicationId/:documentId` | E (own) / HR | Authorised, audited download |
@@ -43,6 +49,9 @@ Lists are paginated with `?page=&limit=` (default 20, max 100; audit max 200) an
 | `GET/POST /api/users`, `PATCH /api/users/:id` | HR | Corporate HR accounts of this company (cannot change own status) |
 | `GET /api/reports/summary` | HR | Counts, rates, amounts, participation, monthly trend (`?from=&to=`) |
 | `GET /api/reports/applications` · `/applications/export` | HR | List / CSV export (audited, formula-safe) |
+| `GET /api/repayments?view=overdue|upcoming|missed|all` | HR | Collections list across disbursed loans + book summary |
+| `GET /api/policy` · `PUT /api/policy` | E (read) / HR | The company's loan policy: min/max amount, max tenure, salary multiple, advisory EMI-to-income % (null = no rule) |
+| `GET /api/policy/eligibility` | E | What this employee may request under the policy (never estimated; says so when salary is missing) |
 | `GET /api/audit` | HR | `?action=&actor_role=&outcome=&from=&to=` |
 
 Any `/api/*` call returns **423** while the company is suspended.
@@ -67,10 +76,12 @@ Any `/api/*` call returns **423** while the company is suspended.
 ## Loan state machine (enforced server-side)
 
 ```
-draft ──submit──> submitted ──review──> under_review ──approve──> approved
-                      │                      ├────────reject───> rejected
-                      └──more_info───────────┴──more_info──> more_information_required ──resubmit──> submitted
+draft -> submitted -> under_review -> approved -> disbursement_pending -> disbursed -> completed
+                __ more_information_required (back to submitted)
+under_review -> rejected              approved / disbursement_pending -> cancelled (HR)
+any step before disbursement -> withdrawn (employee)
 ```
 
-There is no generic "set status" endpoint. `DISBURSEMENT_PENDING`, `DISBURSED` and `WITHDRAWN` are **not implemented**
-(no lender integration); the `disbursed_*` columns exist but nothing writes them.
+There is no generic "set status" endpoint; every transition is a dedicated action. The diagram with actors, rules and the
+role-by-role walkthrough are in [USER_FLOWS.md](USER_FLOWS.md). Disbursement and installments are **recorded confirmations
+by HR**, not payments made by the platform.
