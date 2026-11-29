@@ -7,29 +7,39 @@ router.use(requireSuperAdmin);
 
 // GET /api/audit — view control audit log
 router.get('/', async (req, res) => {
-  const { company, action, from, to, page = 1, limit = 50 } = req.query;
+  const { company, action, from, to } = req.query;
+  // Clamp paging so a client cannot pull the whole log in one request.
+  const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+  const limit = Math.min(200, Math.max(1, parseInt(req.query.limit, 10) || 50));
   const offset = (page - 1) * limit;
+
+  for (const [name, value] of [['from', from], ['to', to]]) {
+    if (value && Number.isNaN(Date.parse(value))) {
+      return res.status(400).json({ status: 'error', message: `Invalid ${name} date`, code: 'VALIDATION_ERROR', timestamp: new Date().toISOString() });
+    }
+  }
 
   try {
     let conditions = [];
     let params = [];
     let i = 1;
 
-    if (company && company !== 'all') {
+    if (typeof company === 'string' && company && company !== 'all') {
       conditions.push(`c.id::text = $${i++}`);
       params.push(company);
     }
-    if (action) {
+    if (typeof action === 'string' && action) {
       conditions.push(`cal.action ILIKE $${i++}`);
-      params.push(`%${action}%`);
+      params.push(`%${action.replace(/[\\%_]/g, '\\$&')}%`);
     }
     if (from) {
-      conditions.push(`cal.created_at >= $${i++}`);
-      params.push(new Date(from));
+      conditions.push(`cal.created_at >= $${i++}::date`);
+      params.push(from);
     }
     if (to) {
-      conditions.push(`cal.created_at <= $${i++}`);
-      params.push(new Date(to));
+      // inclusive: everything up to the end of the "to" day
+      conditions.push(`cal.created_at < ($${i++}::date + 1)`);
+      params.push(to);
     }
 
     const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
@@ -74,7 +84,6 @@ router.get('/', async (req, res) => {
       status: 'error',
       message: 'Internal server error',
       code: 'SERVER_ERROR',
-      error: err.message,
       timestamp: new Date().toISOString()
     });
   }

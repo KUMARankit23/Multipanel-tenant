@@ -1,229 +1,91 @@
-import { useState, useEffect } from 'react';
+import { Fragment, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import api from '../api';
+import { Avatar, Badge, Button, Card, EmptyState, ErrorState, Icon, Page, PageHeader, Pagination, SearchInput, SkeletonRows, TextField, inputCls, table } from '../components/ui';
+import { apiError, dateTime, titleCase } from '../lib/format';
 
-const ACTION_MAP = {
-  COMPANY_CREATED:   { label: 'Tenant Provisioned', bg: 'bg-success-fill', text: 'text-success-text', icon: 'add_business' },
-  COMPANY_SUSPENDED: { label: 'Node Suspended',     bg: 'bg-danger-fill',  text: 'text-danger-text',  icon: 'pause_circle' },
-  COMPANY_RESUMED:   { label: 'Node Resumed',       bg: 'bg-blue-100',     text: 'text-blue-700',     icon: 'play_circle' },
-  COMPANY_UPDATED:   { label: 'Cluster Configured', bg: 'bg-warning-fill', text: 'text-warning-text', icon: 'settings' },
-  SUPER_ADMIN_LOGIN: { label: 'Admin Session 2FA',  bg: 'bg-navy-950',     text: 'text-surface-white',icon: 'shield_lock' },
-};
+const PAGE_SIZE = 50;
+const humanize = (a) => { const s = String(a || '').toLowerCase().replace(/_/g, ' '); return s.charAt(0).toUpperCase() + s.slice(1); };
+const toneOf = (a) => (/FAILED|SUSPENDED/.test(a) ? 'danger' : /RESET|REGISTERED|CREATED|ACTIVATED|RESUMED/.test(a) ? 'brand' : 'neutral');
 
 export default function AuditLog() {
-  const [logs, setLogs] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [filters, setFilters] = useState({ company: '', action: '', from: '', to: '' });
-  const [exportNotice, setExportNotice] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const f = { company: params.get('company') || '', action: params.get('action') || '', from: params.get('from') || '', to: params.get('to') || '' };
+  const page = Math.max(1, parseInt(params.get('page'), 10) || 1);
+  const [actionText, setActionText] = useState(f.action);
+  const [companies, setCompanies] = useState([]);
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+  const [open, setOpen] = useState(null);
+  const [reload, setReload] = useState(0);
 
-  function load() {
-    setLoading(true);
-    const p = new URLSearchParams();
-    if (filters.company) p.append('company', filters.company);
-    if (filters.action) p.append('action', filters.action);
-    if (filters.from)   p.append('from', filters.from);
-    if (filters.to)     p.append('to', filters.to);
-
-    api.get(`/api/audit?${p}`)
-      .then((r) => setLogs(r.data.data || []))
-      .catch((err) => console.error('Error fetching audit logs:', err))
-      .finally(() => setLoading(false));
-  }
-
-  useEffect(() => {
-    load();
-  }, []);
-
-  const handleExport = () => {
-    setExportNotice(true);
-    setTimeout(() => setExportNotice(false), 3500);
+  const update = (patch) => {
+    const next = new URLSearchParams(params);
+    Object.entries(patch).forEach(([k, v]) => (v ? next.set(k, v) : next.delete(k)));
+    if (!('page' in patch)) next.delete('page');
+    setParams(next, { replace: true });
   };
+  useEffect(() => { const t = setTimeout(() => { if (actionText.trim() !== f.action) update({ action: actionText.trim() }); }, 300); return () => clearTimeout(t); }, [actionText]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { api.get('/api/companies').then((r) => setCompanies(r.data.data || [])).catch(() => {}); }, []);
+  useEffect(() => {
+    setData(null); setError('');
+    const q = new URLSearchParams({ page, limit: PAGE_SIZE });
+    Object.entries(f).forEach(([k, v]) => v && q.set(k, v));
+    api.get(`/api/audit?${q}`).then((r) => setData(r.data)).catch((err) => setError(apiError(err, 'Could not load the audit log')));
+  }, [params, reload]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  const filtered = Object.values(f).some(Boolean);
   return (
-    <div className="flex flex-col w-full">
-      {/* Toast Notification */}
-      {exportNotice && (
-        <div className="fixed bottom-6 right-6 z-50 bg-navy-950 text-surface-white px-5 py-3.5 rounded-xl shadow-xl border border-navy-900 flex items-center gap-3 animate-fade-in">
-          <span className="material-symbols-outlined text-success-text text-[22px]">download_done</span>
-          <span className="font-body-dense text-sm">
-            Exported cryptographically signed Audit Compliance Log (CSV + SHA-256 Digest).
-          </span>
+    <Page>
+      <PageHeader title="Platform audit log" subtitle="Every Super Admin sign-in and every action on a partner company, newest first. Company-internal activity is in each company's own audit log." />
+      <Card padded={false} className="overflow-hidden">
+        <div className="p-4 border-b border-grey-200 grid grid-cols-1 md:grid-cols-2 xl:grid-cols-[1fr_14rem_10rem_10rem_auto] gap-3 items-end">
+          <SearchInput value={actionText} onChange={setActionText} placeholder="Filter by action, e.g. SUSPEND or LOGIN" />
+          <select aria-label="Company" className={inputCls()} value={f.company} onChange={(e) => update({ company: e.target.value })}>
+            <option value="">All companies</option>{companies.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+          </select>
+          <TextField type="date" aria-label="From" value={f.from} onChange={(e) => update({ from: e.target.value })} />
+          <TextField type="date" aria-label="To" value={f.to} onChange={(e) => update({ to: e.target.value })} />
+          {filtered ? <Button variant="ghost" onClick={() => { setActionText(''); setParams({}, { replace: true }); }}>Clear</Button> : <span />}
         </div>
-      )}
-
-      {/* Top Bar */}
-      <div className="bg-surface-white border-b border-grey-300 px-6 lg:px-8 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sticky top-16 z-30 shadow-xs">
-        <div>
-          <div className="flex items-center gap-2">
-            <span className="font-label-meta text-grey-600 uppercase text-[10px]">Tamper-Proof Audit Vault</span>
-            <span className="font-label-meta text-success-text bg-success-fill px-2 py-0.2 rounded font-bold text-[10px] flex items-center gap-1">
-              <span className="material-symbols-outlined text-[13px]">verified</span>
-              SHA-256 Chained
-            </span>
-          </div>
-          <h1 className="font-headline-md text-ink-900 tracking-tight">Central Compliance &amp; Audit Trail</h1>
-          <p className="font-body-dense text-xs text-grey-600">
-            Immutable system logs recorded across multi-tenant control plane operations.
-          </p>
-        </div>
-
-        <button
-          onClick={handleExport}
-          className="bg-surface-white hover:bg-grey-100 border border-grey-300 text-ink-900 px-4 py-2 rounded-lg font-label-field text-xs font-semibold uppercase tracking-wider flex items-center gap-2 transition-colors cursor-pointer self-start sm:self-auto shadow-xs"
-        >
-          <span className="material-symbols-outlined text-[18px]">file_download</span>
-          <span>Export Compliance Pack</span>
-        </button>
-      </div>
-
-      <div className="px-6 lg:px-8 py-6 space-y-6">
-        {/* Filter Controls Strip */}
-        <div className="bg-surface-white rounded-xl border border-grey-300/80 p-4 shadow-sm">
-          <div className="grid grid-cols-1 md:grid-cols-5 gap-3">
-            <div>
-              <label className="block font-label-field text-ink-900 text-[11px] mb-1 font-semibold uppercase">
-                Filter by Company
-              </label>
-              <select
-                className="w-full px-3 py-1.5 bg-grey-100/60 border border-grey-300 rounded-lg text-xs text-ink-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
-                value={filters.company || ''}
-                onChange={(e) => setFilters((f) => ({ ...f, company: e.target.value }))}
-              >
-                <option value="">All Companies</option>
-                <option value="co1">Company One (co1)</option>
-                <option value="co2">Company Two (co2)</option>
-                <option value="co3">Company Three (co3)</option>
-                <option value="co4">Company Four (co4)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block font-label-field text-ink-900 text-[11px] mb-1 font-semibold uppercase">
-                Filter Action
-              </label>
-              <input
-                className="w-full px-3 py-1.5 bg-grey-100/60 border border-grey-300 rounded-lg text-xs text-ink-900 focus:outline-none focus:border-blue-600 focus:ring-1 focus:ring-blue-600"
-                placeholder="e.g. COMPANY_CREATED"
-                value={filters.action}
-                onChange={(e) => setFilters((f) => ({ ...f, action: e.target.value }))}
-              />
-            </div>
-            <div>
-              <label className="block font-label-field text-ink-900 text-[11px] mb-1 font-semibold uppercase">
-                From Date
-              </label>
-              <input
-                type="date"
-                className="w-full px-3 py-1.5 bg-grey-100/60 border border-grey-300 rounded-lg text-xs text-ink-900 focus:outline-none focus:border-blue-600"
-                value={filters.from}
-                onChange={(e) => setFilters((f) => ({ ...f, from: e.target.value }))}
-              />
-            </div>
-            <div>
-              <label className="block font-label-field text-ink-900 text-[11px] mb-1 font-semibold uppercase">
-                To Date
-              </label>
-              <input
-                type="date"
-                className="w-full px-3 py-1.5 bg-grey-100/60 border border-grey-300 rounded-lg text-xs text-ink-900 focus:outline-none focus:border-blue-600"
-                value={filters.to}
-                onChange={(e) => setFilters((f) => ({ ...f, to: e.target.value }))}
-              />
-            </div>
-            <div className="flex items-end gap-2">
-              <button
-                onClick={load}
-                className="flex-1 bg-blue-700 hover:bg-navy-900 text-surface-white py-2 rounded-lg font-label-field text-xs uppercase tracking-wider font-semibold transition-all shadow-sm cursor-pointer"
-              >
-                Apply Filter
-              </button>
-              <button
-                onClick={() => {
-                  setFilters({ company: '', action: '', from: '', to: '' });
-                  setTimeout(load, 0);
-                }}
-                className="px-3 py-2 border border-grey-300 hover:bg-grey-100 rounded-lg font-label-field text-xs text-grey-600 transition-colors cursor-pointer"
-              >
-                Reset
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {/* Audit Log Table */}
-        <div className="bg-surface-white rounded-xl border border-grey-300/80 shadow-sm overflow-hidden">
-          {loading ? (
-            <div className="flex flex-col items-center justify-center py-20 gap-3">
-              <div className="w-8 h-8 border-3 border-blue-700 border-t-transparent rounded-full animate-spin" />
-              <span className="font-label-meta text-grey-600 uppercase text-xs">Querying Audit Vault...</span>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="bg-grey-100 text-ink-700 font-label-meta text-[11px] uppercase tracking-wider border-b border-grey-300">
-                    <th className="py-3 px-6">Timestamp (UTC+5:30)</th>
-                    <th className="py-3 px-4">Operator / Admin</th>
-                    <th className="py-3 px-4">Action Event</th>
-                    <th className="py-3 px-4">Target Company</th>
-                    <th className="py-3 px-6">Event Metadata &amp; Payload</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-grey-300/70 font-body-dense text-xs">
-                  {logs.map((l) => {
-                    const actionConfig = ACTION_MAP[l.action] || {
-                      label: l.action?.replace(/_/g, ' ') || 'SYSTEM_EVENT',
-                      bg: 'bg-grey-100',
-                      text: 'text-ink-900',
-                      icon: 'fingerprint',
-                    };
-
-                    return (
-                      <tr key={l.id} className="hover:bg-blue-100/30 transition-colors">
-                        <td className="py-3.5 px-6 font-mono text-[11px] text-grey-600 whitespace-nowrap">
-                          {new Date(l.created_at).toLocaleString('en-IN', {
-                            dateStyle: 'medium',
-                            timeStyle: 'medium',
-                          })}
-                        </td>
-                        <td className="py-3.5 px-4 font-table-cell-bold text-ink-900">
-                          {l.admin_email || 'System Daemon'}
-                        </td>
-                        <td className="py-3.5 px-4">
-                          <span
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded text-[11px] font-bold uppercase tracking-wider ${actionConfig.bg} ${actionConfig.text}`}
-                          >
-                            <span className="material-symbols-outlined text-[14px]">
-                              {actionConfig.icon}
-                            </span>
-                            <span>{actionConfig.label}</span>
-                          </span>
-                        </td>
-                        <td className="py-3.5 px-4 font-table-cell-bold text-blue-700">
-                          {l.company_name || 'Global Platform'}
-                        </td>
-                        <td className="py-3.5 px-6 font-mono text-[11px] text-grey-600 max-w-sm truncate">
-                          {l.detail ? (
-                            typeof l.detail === 'string' ? l.detail : JSON.stringify(l.detail)
-                          ) : (
-                            <span className="text-grey-300 font-sans italic">None</span>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })}
-
-                  {logs.length === 0 && (
-                    <tr>
-                      <td colSpan={5} className="py-16 text-center text-grey-600 font-body-dense">
-                        No audit events recorded matching current filter parameters.
-                      </td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
+        {error ? <ErrorState message={error} onRetry={() => setReload((x) => x + 1)} />
+          : !data ? <SkeletonRows rows={10} cols={5} />
+            : data.data.length === 0 ? <EmptyState icon="history" title={filtered ? 'No entries match these filters' : 'No audit entries yet'} />
+              : (
+                <>
+                  <div className={table.wrap}>
+                    <table className={table.base}>
+                      <thead className={table.thead}><tr><th className={table.th}>When</th><th className={table.th}>Who</th><th className={table.th}>Action</th><th className={table.th}>Company</th><th className={table.th}>IP address</th><th className={table.th}><span className="sr-only">Details</span></th></tr></thead>
+                      <tbody>
+                        {data.data.map((l) => {
+                          const detail = l.detail && typeof l.detail === 'object' ? l.detail : null;
+                          return (
+                            <Fragment key={l.id}>
+                              <tr className={`${table.tr} ${/FAILED/.test(l.action) ? 'bg-danger-fill/30' : ''}`}>
+                                <td className={`${table.td} whitespace-nowrap tabular-nums text-grey-700`}>{dateTime(l.created_at)}</td>
+                                <td className={table.td}>{l.admin_name ? <div className="flex items-center gap-2.5"><Avatar name={l.admin_name} size="sm" tone="dark" /><div className="min-w-0"><div className="font-medium truncate max-w-[160px]">{l.admin_name}</div><div className="text-xs text-grey-600 truncate max-w-[160px]">{l.admin_email}</div></div></div> : <span className="text-grey-600">System / unknown</span>}</td>
+                                <td className={table.td}><Badge tone={toneOf(l.action)}>{humanize(l.action)}</Badge></td>
+                                <td className={table.td}>{l.company_id ? <Link to={`/companies/${l.company_id}`} className="hover:text-blue-700">{l.company_name}</Link> : <span className="text-grey-500">—</span>}</td>
+                                <td className={`${table.td} font-mono text-xs text-grey-600`}>{l.ip_address || '—'}</td>
+                                <td className={`${table.td} text-right`}>{detail && Object.keys(detail).length > 0 && <button type="button" aria-expanded={open === l.id} onClick={() => setOpen(open === l.id ? null : l.id)} className="text-sm font-medium text-blue-700 hover:underline inline-flex items-center cursor-pointer">Details<Icon name={open === l.id ? 'expand_less' : 'expand_more'} className="text-[18px]" /></button>}</td>
+                              </tr>
+                              {open === l.id && detail && (
+                                <tr className="bg-grey-50 border-b border-grey-200"><td colSpan={6} className="px-4 py-3">
+                                  <dl className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-2">
+                                    {Object.entries(detail).map(([k, v]) => <div key={k} className="min-w-0"><dt className="text-xs text-grey-600">{titleCase(k)}</dt><dd className="font-mono text-xs break-all">{typeof v === 'object' ? JSON.stringify(v) : String(v)}</dd></div>)}
+                                  </dl>
+                                </td></tr>
+                              )}
+                            </Fragment>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination page={page} pageSize={PAGE_SIZE} total={data.metadata?.total || 0} noun="entries" onChange={(p) => update({ page: String(p) })} />
+                </>
+              )}
+      </Card>
+    </Page>
   );
 }

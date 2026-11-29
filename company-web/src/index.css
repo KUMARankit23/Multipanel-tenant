@@ -1,63 +1,70 @@
 @import "tailwindcss";
 
+/* Design tokens (from the Bharat Enterprise Banking design system in /design). */
 @theme {
   --color-navy-950: #082B52;
   --color-navy-900: #0B3768;
+  --color-navy-800: #12467F;
+  --color-blue-800: #064B8B;
   --color-blue-700: #075BA8;
   --color-blue-600: #1476C9;
+  --color-blue-200: #C4DDF5;
   --color-blue-100: #EAF3FC;
+  --color-blue-50: #F3F8FD;
   --color-cyan-500: #20A4C7;
-  --color-grey-100: #F4F7FA;
+
+  --color-grey-50: #F8FAFC;
+  --color-grey-100: #F1F4F8;
+  --color-grey-200: #E4EAF1;
   --color-grey-300: #D9E2EC;
-  --color-grey-600: #66758A;
+  --color-grey-400: #B6C2D1;
+  --color-grey-500: #8795A8;
+  --color-grey-600: #5F6E82;
+  --color-grey-700: #44536A;
+
   --color-ink-900: #172B4D;
   --color-ink-700: #344563;
   --color-surface-white: #FFFFFF;
+
   --color-success-text: #16835D;
   --color-success-fill: #E8F6EF;
-  --color-warning-text: #A96308;
+  --color-warning-text: #A15C07;
   --color-warning-fill: #FFF4DF;
   --color-danger-text: #C83742;
   --color-danger-fill: #FDECEE;
   --color-info-text: #1A68A8;
   --color-info-fill: #EAF3FC;
-  --color-primary: #004380;
-  --color-primary-container: #075ba8;
-  --color-secondary-container: #b1cdfd;
-  --color-on-primary: #ffffff;
-  --color-on-surface: #0d1c2e;
-  --color-outline-variant: #c2c6d3;
-  --color-outline: #727782;
-  --color-surface: #f8f9ff;
-  --color-surface-dim: #ccdbf3;
-  --color-surface-container: #e5eeff;
-  --color-surface-container-high: #dce9ff;
-  --color-surface-container-highest: #d4e4fc;
-  --color-surface-container-low: #eff4ff;
-  --color-surface-container-lowest: #ffffff;
 
-  --spacing-margin: 2rem;
-  --spacing-gutter: 1.5rem;
-  --spacing-space-xs: 0.25rem;
-  --spacing-space-sm: 0.5rem;
-  --spacing-space-md: 1rem;
-  --spacing-space-lg: 1.5rem;
-  --spacing-space-xl: 2.5rem;
+  --font-sans: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
 
-  --font-inter: 'Inter', system-ui, -apple-system, sans-serif;
-}
+  --animate-slide-up-fade: slide-up-fade 220ms ease-out both;
+  --animate-fade-in: fade-in 180ms ease-out both;
 
-@layer base {
-  body {
-    font-family: 'Inter', system-ui, -apple-system, sans-serif;
-    background-color: #F4F7FA;
-    color: #172B4D;
-    -webkit-font-smoothing: antialiased;
-    -moz-osx-font-smoothing: grayscale;
+  @keyframes slide-up-fade {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @keyframes fade-in {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
 }
 
-/* Material Symbols sizing helper */
+@layer base {
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-grey-100);
+    color: var(--color-ink-900);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  input[type='number']::-webkit-inner-spin-button { opacity: 0.4; }
+  ::selection { background: #C4DDF5; }
+}
+
+/* Material Symbols */
 .material-symbols-outlined {
   font-family: 'Material Symbols Outlined';
   font-weight: normal;
@@ -71,85 +78,15 @@
   direction: ltr;
   font-feature-settings: 'liga';
   -webkit-font-smoothing: antialiased;
+  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+  /* Icons are square. If the icon font fails to load, the ligature name must not widen the layout. */
+  width: 1em;
+  overflow: hidden;
+  flex-shrink: 0;
 }
 
-/* Tabular figures for financial numbers & amounts */
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
-}
+.tabular-nums { font-variant-numeric: tabular-nums; }
 
-/* Stitch typographic hierarchy utilities */
-.font-display-kpi {
-  font-family: 'Inter', sans-serif;
-  font-size: 36px;
-  line-height: 44px;
-  letter-spacing: -0.02em;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.font-headline-lg {
-  font-family: 'Inter', sans-serif;
-  font-size: 30px;
-  line-height: 38px;
-  letter-spacing: -0.015em;
-  font-weight: 600;
-}
-
-.font-headline-md {
-  font-family: 'Inter', sans-serif;
-  font-size: 20px;
-  line-height: 28px;
-  letter-spacing: -0.01em;
-  font-weight: 600;
-}
-
-.font-title-sm {
-  font-family: 'Inter', sans-serif;
-  font-size: 16px;
-  line-height: 24px;
-  letter-spacing: 0em;
-  font-weight: 600;
-}
-
-.font-body-default {
-  font-family: 'Inter', sans-serif;
-  font-size: 15px;
-  line-height: 22px;
-  letter-spacing: 0em;
-  font-weight: 400;
-}
-
-.font-body-dense {
-  font-family: 'Inter', sans-serif;
-  font-size: 13px;
-  line-height: 18px;
-  letter-spacing: 0em;
-  font-weight: 400;
-}
-
-.font-table-cell-bold {
-  font-family: 'Inter', sans-serif;
-  font-size: 13px;
-  line-height: 18px;
-  letter-spacing: 0em;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-}
-
-.font-label-field {
-  font-family: 'Inter', sans-serif;
-  font-size: 13px;
-  line-height: 18px;
-  letter-spacing: 0em;
-  font-weight: 500;
-}
-
-.font-label-meta {
-  font-family: 'Inter', sans-serif;
-  font-size: 11px;
-  line-height: 14px;
-  letter-spacing: 0.06em;
-  font-weight: 600;
-  text-transform: uppercase;
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
 }
