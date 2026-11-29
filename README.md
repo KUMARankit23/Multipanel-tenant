@@ -38,9 +38,6 @@ docs/          API reference, security notes, implementation report
 db-backups/    Local pg_dump files (git-ignored)
 ```
 
-Older `*.md` files in this folder (`QUICK_START.md`, `00_START_HERE.md`, …) were written before this work and are **not
-accurate** (roles, ports, credentials). This README and `docs/` are the current documentation.
-
 ## Prerequisites
 
 Node.js 18+ (22 used in development), PostgreSQL 14+ (18 used), a PostgreSQL superuser (or a role with `CREATEROLE` +
@@ -80,6 +77,80 @@ cd control-web && npm run dev                    # http://localhost:3000   (Supe
 cd company-web && npm run dev                    # http://localhost:3001   (Employee / HR)
 ```
 
+Companies 2–4 use more web instances, each pointed at its own API:
+`VITE_API_URL=http://localhost:5002/api VITE_COMPANY_NAME="Beta Corp" npx vite --port 3002` (and 5003/3003, 5004/3004).
+
+## Login credentials (local development)
+
+> These are **demo accounts for local development only**. They exist in the reference development databases,
+> which are not in this repository (`db-backups/` is git-ignored). On a fresh setup, create them as shown under
+> "Getting these accounts on a fresh setup". Never reuse these passwords on a server anyone else can reach.
+
+### Super Admin portal — http://localhost:3000
+
+| Role | Email | Password |
+|---|---|---|
+| Super Admin | `admin@platform.com` | `Admin@123456` |
+
+Super Admins have no sign-up page; accounts are created from the command line (see below). Change the password
+after signing in under **My account** (12–72 characters, at least one letter and one digit).
+
+### Company portals — HR uses the **HR staff** tab, employees use the **Employee** tab
+
+| Company | Portal | API | Corporate HR login | Employee login |
+|---|---|---|---|---|
+| Alpha Finance (company 1) | http://localhost:3001 | 5001 | `admin@co1.com` / `LocalHr@2026!` | `rajesh.kumar@co1.com` / `LocalEmp@2026!` |
+| Beta Corp (company 2) | http://localhost:3002 | 5002 | `admin@company.local` / `LocalHr@2026!` | `david.garcia3@company_2.local` / `LocalEmp@2026!` |
+| Gamma Retail (company 3) | http://localhost:3003 | 5003 | `admin@company.local` / `LocalHr@2026!` | `michael.smith0@company_3.local` / `LocalEmp@2026!` |
+| Company Four (company 4) | http://localhost:3004 | 5004 | `admin@company.local` / `LocalHr@2026!` | `john.miller6@company_4.local` / `LocalEmp@2026!` |
+
+* Every company is a separate account system. `admin@company.local` exists in companies 2–4, but each is a different
+  account; the portal port decides which company you sign in to. A login from one company is rejected by another.
+* Company 1 also has an **unverified** test employee, `ui.check@example.com` / `UiCheck2026pass`, which shows what a new
+  employee sees before HR verifies them (they can save drafts but cannot submit).
+
+### Signing up
+
+| Who | How |
+|---|---|
+| Employee | Company portal → **Create an account** (`/register`). Use your work email; the account works straight away, but you can only **submit** an application after HR verifies your employment (HR → Employees → Verify). |
+| Employee invited by HR | HR → Employees → **Invite** sends a link (`/accept-invite?token=…`) where the employee sets their password. |
+| Corporate HR (first admin) | Created when the Super Admin adds a company. The one-time password is shown once and must be changed at first sign-in. |
+| More HR staff | An HR admin adds them under **HR team**. |
+| Super Admin | Command line only (below). |
+
+### Who can open what
+
+| Role | Pages | Data they can see |
+|---|---|---|
+| Super Admin | Platform overview, Partner companies (add, verify, suspend/resume, reset first HR admin), Company detail, Audit log, My account | Aggregate figures only. No employee names, loans or documents. |
+| Corporate HR | Overview, Loan applications (review, approve with terms, reject, request info, disburse, record repayments), Repayments, Employees (add, CSV import, verify, invite, reset password), HR team, Reports and exports, Loan policy, Audit log, My account | Their own company only. |
+| Employee | Home, My applications, Apply for a loan (7-step form with drafts), My profile | Their own applications only. |
+
+Wrong-role pages redirect to the user's own dashboard, and the APIs enforce the same rules independently of the UI.
+
+### Getting these accounts on a fresh setup
+
+```bash
+# Super Admin
+cd control-api && SUPER_ADMIN_EMAIL=admin@platform.com SUPER_ADMIN_NAME="Platform Admin" \
+  SUPER_ADMIN_PASSWORD='Admin@123456' npm run create-super-admin
+```
+
+Then sign in at http://localhost:3000, add a company under **Partner companies**, start its API with the command shown,
+press **Verify**, and use the one-time HR login it shows. Employees then sign up on that company's portal.
+
+## Branches
+
+| Branch | Purpose |
+|---|---|
+| `main` | Stable, released code. Only `develop` (or a hotfix) is merged in. |
+| `develop` | Integration branch. Every feature branch is merged here first. |
+| `feature/*` | One branch per piece of work, created from `develop` and merged back with a merge commit. |
+
+Workflow: `git checkout develop && git checkout -b feature/<name>` → commit → open a pull request into `develop` →
+when `develop` is tested, merge it into `main`.
+
 Production builds: `npm run build` in each web package (output in `dist/`). Serve over HTTPS and set
 `NODE_ENV=production` for the APIs (rate limits tighten, CORS requires `ALLOWED_ORIGINS`, `/api/auth/seed` is disabled).
 
@@ -98,6 +169,23 @@ env file (`company-api/.env.company_<key>`, git-ignored, holds the only copy of 
 * Suspending a company sets a flag **inside that company's database**; its API then answers `423` to everything until
   resumed. No data is deleted.
 * Secrets are never returned by the API and are not stored in `control_db` for provisioned companies.
+* The Super Admin can change their own password under **My account** (12–72 characters).
+
+## Super Admin figures (live metrics)
+
+The dashboard shows **aggregate counts only** — applications, loans, amounts, headcount — never names, emails or documents.
+They are pulled, not pushed: **Refresh live data** (or **Refresh figures** on a company) calls each company API's
+`GET /internal/metrics`, authenticated with the shared `INTERNAL_METRICS_KEY`, and stores a snapshot in `control_db`.
+
+1. Generate a key: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`.
+2. Put the same `INTERNAL_METRICS_KEY=<key>` in `control-api/.env` and in every company env file
+   (provisioning writes it automatically for new companies). Without it `/internal/metrics` does not exist.
+3. Companies created before provisioning existed (e.g. the development companies 1–4) are linked with
+   `cd control-api && npm run register-company -- ../company-api/.env.company1` (reads the env file; stores no secrets).
+   For suspension to reach such a company, its database owner must grant the provisioning role
+   `CONNECT` on the database and `SELECT, UPDATE` on `tenant_state`.
+
+Rows without a registered API (old test records) are shown as **Not connected** and never contribute figures.
 
 ## Database migrations
 
@@ -130,11 +218,11 @@ only against a **development** environment.
 
 **company-api** (`.env`, `.env.company<N>`): `PORT`, `COMPANY_ID`, `COMPANY_NAME`, `COMPANY_DOMAIN`, `DATABASE_URL`,
 `JWT_SECRET` (unique per company, ≥ 32 chars; the process refuses to start otherwise), `JWT_EXPIRES_IN` (default `8h`),
-`UPLOAD_DIR`, `ALLOWED_ORIGINS` (comma-separated), `NODE_ENV`.
+`UPLOAD_DIR`, `ALLOWED_ORIGINS` (comma-separated), `NODE_ENV`, `INTERNAL_METRICS_KEY` (optional; enables `/internal/metrics`).
 
 **control-api** (`.env`): `PORT`, `DATABASE_URL`, `PG_SUPERUSER_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `ALLOWED_ORIGINS`,
-`NODE_ENV`, `SEED_KEY` (development only, enables `/api/auth/seed`), `INTERNAL_METRICS_KEY` (enables the metrics push
-endpoint), `COMPANY_API_DIR`, `COMPANY_API_HOST`, `COMPANY_API_PORT_START`, `COMPANY_WEB_ORIGIN`, `COMPANY_API_NODE_ENV`.
+`NODE_ENV`, `SEED_KEY` (development only, enables `/api/auth/seed`), `INTERNAL_METRICS_KEY` (reads company metrics; see
+"Super Admin figures"), `COMPANY_API_DIR`, `COMPANY_API_HOST`, `COMPANY_API_PORT_START`, `COMPANY_WEB_ORIGIN`, `COMPANY_API_NODE_ENV`.
 
 **web apps** (`.env`, build-time): `VITE_API_URL`, `VITE_COMPANY_NAME` (company-web); optional `VITE_COMPANY_PORTAL_URL` /
 `VITE_ADMIN_PORTAL_URL` for cross-links; `VITE_SHOW_DEMO_CREDENTIALS=true` shows seeded demo logins in a **dev** build only.
