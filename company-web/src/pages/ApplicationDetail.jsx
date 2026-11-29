@@ -1,442 +1,447 @@
-﻿import { useState, useEffect } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
-import api from "../api";
-import StatusBadge from "../components/ui/StatusBadge";
+﻿import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import api from '../api';
+import {
+  Alert, Avatar, Badge, Button, Card, CardHeader, EmptyState, ErrorState, Facts, Icon, Modal, Page, PageLoading,
+  SelectField, StatusBadge, TextArea, TextField, downloadBlob, table, useConfirm, useToast,
+} from '../components/ui';
+import { DOC_LABELS, METHOD_LABELS, apiError, date, dateTime, inr, isoDay, statusMeta } from '../lib/format';
+import { isEmployee as isEmp, isHR as isStaff } from '../lib/session';
 
-const inr = (n) => (n === null || n === undefined ? "Not specified" : `₹${Number(n).toLocaleString("en-IN", { minimumFractionDigits: Number(n) % 1 ? 2 : 0 })}`);
-const dt = (d) => (d ? new Date(d).toLocaleDateString("en-IN") : "—");
-const DOC_LABELS = { salary_slip: "Salary slip", identity_proof: "Identity proof", bank_statement: "Bank statement", employment_letter: "Employment letter", other: "Other" };
-const EMPLOYEE_EDITABLE = ["draft", "more_information_required"];
-const WITHDRAWABLE = ["submitted", "under_review", "more_information_required", "approved", "disbursement_pending"];
+const EMPLOYEE_EDITABLE = ['draft', 'more_information_required'];
+const WITHDRAWABLE = ['submitted', 'under_review', 'more_information_required', 'approved', 'disbursement_pending'];
 
-// Where the loan is in its journey. Terminal states that never reach the end are shown as a banner instead.
-const STAGES = [["draft", "Draft"], ["submitted", "Submitted"], ["under_review", "In review"], ["approved", "Approved"], ["disbursement_pending", "Offer accepted"], ["disbursed", "Disbursed"], ["completed", "Repaid"]];
-const STAGE_OF = { draft: 0, submitted: 1, more_information_required: 1, under_review: 2, approved: 3, disbursement_pending: 4, disbursed: 5, completed: 6 };
-const ENDED = {
-  rejected: ["Not approved", "danger"], withdrawn: ["Withdrawn", "grey"], cancelled: ["Offer cancelled by your employer", "danger"],
-};
+// The journey. Terminal states that never reach the end are shown as a banner instead.
+const STAGES = [['submitted', 'Submitted'], ['under_review', 'In review'], ['approved', 'Offer'], ['disbursement_pending', 'Accepted'], ['disbursed', 'Disbursed'], ['completed', 'Repaid']];
+const STAGE_OF = { draft: -1, submitted: 0, more_information_required: 0, under_review: 1, approved: 2, disbursement_pending: 3, disbursed: 4, completed: 6 };
+const ENDED = { rejected: 'This application was not approved.', withdrawn: 'This application was withdrawn.', cancelled: 'This offer was cancelled by the employer.' };
 
-// Plain-language explanation for the employee at each status. These describe the process only; nothing here
-// claims a disbursement or repayment the backend has not recorded.
+// Plain-language explanation for the employee at each status. Nothing here claims a disbursement or
+// repayment the backend has not recorded.
 const STATUS_HELP = {
-  draft: "This is a draft. Finish it and submit when you are ready.",
-  submitted: "Submitted. Your employer will review it.",
-  under_review: "Your employer is reviewing your application.",
-  more_information_required: "Your employer needs more information. Read the note below, update your application and resubmit.",
-  approved: "Your employer approved your application and made you an offer. Review the terms below and accept or decline.",
-  disbursement_pending: "You accepted the offer. Your employer will confirm once the money has been sent.",
-  disbursed: "Your loan has been disbursed. Your repayment schedule is below.",
-  completed: "This loan is fully repaid. No further payments are due.",
-  rejected: "Not approved. See the reason below.",
-  withdrawn: "You withdrew this application.",
-  cancelled: "Your employer cancelled this offer. See the reason below.",
+  draft: 'This is a draft. Finish it and submit when you are ready.',
+  submitted: 'Submitted. Your HR team will review it.',
+  under_review: 'Your HR team is reviewing your application.',
+  more_information_required: 'Your HR team needs more information. Read their note, update your application and resubmit.',
+  approved: 'Your application was approved and you have an offer. Review the terms and accept or decline.',
+  disbursement_pending: 'You accepted the offer. HR will confirm here once the money has been sent.',
+  disbursed: 'Your loan has been disbursed. Your repayment schedule is below.',
+  completed: 'This loan is fully repaid. No further payments are due.',
+  rejected: 'Your application was not approved. The reason is shown below.',
+  withdrawn: 'You withdrew this application.',
+  cancelled: 'Your employer cancelled this offer. The reason is shown below.',
 };
 
-const HR_ACTIONS_BY_STATUS = {
-  submitted: [["review", "Start review"], ["more_info", "Request more information"]],
-  under_review: [["approve", "Approve and make an offer"], ["reject", "Reject"], ["more_info", "Request more information"]],
-};
-const REASON_REQUIRED = ["reject", "more_info", "cancel"];
-const METHODS = [["bank_transfer", "Bank transfer"], ["payroll", "Payroll"], ["cheque", "Cheque"], ["other", "Other"]];
-
-const field = "mt-1 w-full px-3 py-2 border border-grey-300 rounded-lg text-xs font-normal";
-function Card({ title, children, tone }) {
-  const border = tone === "success" ? "border-success-text/30" : tone === "danger" ? "border-danger-text/30" : tone === "action" ? "border-blue-600/30" : "border-grey-300/80";
-  return (
-    <div className={`bg-surface-white rounded-xl border ${border} p-6 shadow-sm`}>
-      {title && <h3 className="font-label-meta text-grey-600 uppercase text-[11px] mb-4">{title}</h3>}
-      {children}
-    </div>
-  );
+// Reducing-balance EMI, for the live preview only (the server calculates the real figure in paise).
+function previewEmi(amount, rate, months) {
+  const P = Number(amount); const n = Number(months); const r = Number(rate) / 1200;
+  if (!(P > 0) || !(n > 0) || Number.isNaN(r)) return null;
+  if (r === 0) return P / n;
+  return (P * r * (1 + r) ** n) / ((1 + r) ** n - 1);
 }
-const Facts = ({ rows, cols = 2 }) => (
-  <dl className={`grid grid-cols-${cols} gap-3 text-xs`}>
-    {rows.map(([k, v]) => (<div key={k} className="bg-grey-100 p-3 rounded"><dt className="font-label-meta text-[10px]">{k}</dt><dd className="font-bold mt-1 break-words">{v}</dd></div>))}
-  </dl>
-);
 
 function Journey({ status }) {
   if (ENDED[status]) {
-    const [label, tone] = ENDED[status];
-    return <div className={`rounded-xl px-4 py-3 text-xs font-semibold ${tone === "danger" ? "bg-danger-fill text-danger-text" : "bg-grey-100 text-grey-600"}`}>{label}</div>;
+    const m = statusMeta(status);
+    return <Alert tone={m.tone === 'danger' ? 'danger' : 'info'} title={m.label}>{ENDED[status]}</Alert>;
   }
-  const at = STAGE_OF[status] ?? 0;
+  const at = STAGE_OF[status] ?? -1;
   return (
-    <ol className="flex items-center gap-1 overflow-x-auto pb-1" aria-label="Loan progress">
-      {STAGES.map(([key, label], i) => (
-        <li key={key} className="flex items-center gap-1 shrink-0" aria-current={i === at ? "step" : undefined}>
-          <span className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold ${i < at || status === "completed" ? "bg-success-fill text-success-text" : i === at ? "bg-blue-700 text-surface-white" : "bg-grey-100 text-grey-600"}`}>
-            {i < at || status === "completed" ? "✓ " : ""}{label}
-          </span>
-          {i < STAGES.length - 1 && <span className="text-grey-300">›</span>}
-        </li>
-      ))}
-    </ol>
+    <Card className="py-4">
+      <ol aria-label="Loan progress" className="flex items-center">
+        {STAGES.map(([key, label], i) => {
+          const done = i < at || status === 'completed';
+          const current = i === at && status !== 'completed';
+          return (
+            <li key={key} className="flex items-center flex-1 last:flex-none min-w-0" aria-current={current ? 'step' : undefined}>
+              <div className="flex flex-col items-center gap-1.5 min-w-0">
+                <span className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-semibold shrink-0 ${
+                  done ? 'bg-success-text text-white' : current ? 'bg-blue-700 text-white ring-4 ring-blue-100' : 'bg-grey-100 text-grey-500 ring-1 ring-grey-300'}`}>
+                  {done ? <Icon name="check" className="text-[18px]" /> : i + 1}
+                </span>
+                <span className={`text-[11px] sm:text-xs text-center truncate max-w-full ${current ? 'font-semibold text-ink-900' : 'text-grey-600'}`}>{label}</span>
+              </div>
+              {i < STAGES.length - 1 && <span className={`flex-1 h-0.5 mx-1 sm:mx-2 -mt-5 rounded ${i < at || status === 'completed' ? 'bg-success-text' : 'bg-grey-200'}`} />}
+            </li>
+          );
+        })}
+      </ol>
+      {status === 'more_information_required' && <p className="text-xs text-warning-text text-center mt-3">Waiting for the employee to provide more information.</p>}
+    </Card>
+  );
+}
+
+function TermsFields({ terms, setTerms, maxAmount }) {
+  const emi = previewEmi(terms.approved_amount, terms.interest_rate, terms.approved_tenure_months);
+  const set = (k) => (e) => setTerms((t) => ({ ...t, [k]: e.target.value }));
+  return (
+    <div className="space-y-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <TextField label="Amount" prefix="₹" type="number" min="1" max={maxAmount} step="1" required value={terms.approved_amount} onChange={set('approved_amount')} hint={`Up to ${inr(maxAmount)}`} />
+        <TextField label="Interest (% p.a.)" type="number" min="0" max="100" step="0.01" required value={terms.interest_rate} onChange={set('interest_rate')} />
+        <TextField label="Tenure (months)" type="number" min="1" max="600" step="1" required value={terms.approved_tenure_months} onChange={set('approved_tenure_months')} />
+      </div>
+      <div className="rounded-lg bg-blue-50 ring-1 ring-blue-200 px-4 py-3 flex items-center justify-between gap-3">
+        <span className="text-sm text-ink-700">Estimated monthly installment</span>
+        <span className="text-lg font-semibold tabular-nums text-ink-900">{emi ? inr(Math.round(emi)) : '—'}</span>
+      </div>
+      <p className="text-xs text-grey-600">Calculated on a reducing balance. The exact EMI is computed by the system when you save.</p>
+    </div>
   );
 }
 
 export default function ApplicationDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const confirm = useConfirm();
+  const toast = useToast();
   const [app, setApp] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const [success, setSuccess] = useState("");
-  const [action, setAction] = useState("");
-  const [note, setNote] = useState("");
-  const [terms, setTerms] = useState({ approved_amount: "", interest_rate: "", approved_tenure_months: "" });
-  const [revising, setRevising] = useState(false);
-  const [cancelling, setCancelling] = useState(false);
-  const [withdrawing, setWithdrawing] = useState(false);
-  const [reason, setReason] = useState("");
-  const [disb, setDisb] = useState({ method: "bank_transfer", reference: "", amount: "", disbursed_on: "", first_due_date: "" });
-  const [payFor, setPayFor] = useState(null);
-  const [pay, setPay] = useState({ reference: "", paid_on: "" });
+  const [formError, setFormError] = useState('');
+  const [modal, setModal] = useState(null); // 'approve' | 'revise' | 'disburse' | { pay: n }
+  const [terms, setTerms] = useState({ approved_amount: '', interest_rate: '', approved_tenure_months: '' });
+  const [note, setNote] = useState('');
+  const [disb, setDisb] = useState({ method: 'bank_transfer', reference: '', amount: '', disbursed_on: '', first_due_date: '' });
+  const [pay, setPay] = useState({ reference: '', paid_on: '' });
+  const hr = isStaff();
+  const employee = isEmp();
 
-  const user = JSON.parse(localStorage.getItem("user") || "{}");
-  const isStaff = user.role === "corporate_hr";
-  const isEmployee = user.role === "employee";
+  const load = useCallback(async () => {
+    try { setApp((await api.get(`/api/applications/${id}`)).data); setLoadError(''); }
+    catch (err) {
+      if (err.response?.status === 404) { setLoadError('This application does not exist or you do not have access to it.'); setApp(null); }
+      else setLoadError(apiError(err, 'Could not load the application'));
+    }
+  }, [id]);
+  useEffect(() => { setApp(null); load(); }, [load]);
 
-  async function load() {
-    try { setApp((await api.get(`/api/applications/${id}`)).data); }
-    catch { navigate("/applications"); }
-    finally { setLoading(false); }
-  }
-  useEffect(() => { load(); }, [id]);
-
-  // Runs one backend action; shows the backend's real answer and reloads. Nothing is shown as done before it is.
+  // Runs one backend action, shows the backend's real answer and reloads. Nothing is shown as done before it is.
   async function run(request, okMessage) {
-    setBusy(true); setError(""); setSuccess("");
+    setBusy(true); setFormError('');
     try {
       const { data } = await request();
-      setSuccess(typeof okMessage === "function" ? okMessage(data) : okMessage);
+      toast.success(typeof okMessage === 'function' ? okMessage(data) : okMessage);
+      setModal(null);
       await load();
       return true;
     } catch (err) {
       const d = err.response?.data;
-      setError(d?.code === "INCOMPLETE" ? `Some details are missing: ${d.problems.map((p) => p.message).join("; ")}. Use "Update application" to fix them.` : d?.error || "The request failed");
+      const msg = d?.code === 'INCOMPLETE' ? `Some details are missing: ${d.problems.map((p) => p.message).join('; ')}` : apiError(err, 'The request failed');
+      if (modal) setFormError(msg); else toast.error(msg);
       return false;
     } finally { setBusy(false); }
   }
 
-  const termsFor = (a) => ({ approved_amount: a.approved_amount ?? a.loan_amount ?? "", interest_rate: a.interest_rate ?? "", approved_tenure_months: a.approved_tenure_months ?? a.loan_tenure_months ?? "" });
-  const termsBody = () => ({ approved_amount: Number(terms.approved_amount), interest_rate: terms.interest_rate === "" ? undefined : Number(terms.interest_rate), ...(terms.approved_tenure_months !== "" ? { approved_tenure_months: Number(terms.approved_tenure_months) } : {}) });
-
-  async function decide(e) {
-    e.preventDefault();
-    if (!action) return;
-    if (REASON_REQUIRED.includes(action) && note.trim().length < 5) { setError("Please enter a reason of at least 5 characters."); return; }
-    if (["approve", "reject"].includes(action) && !window.confirm(`Are you sure you want to ${action} this application?${action === "approve" ? " The employee will be sent an offer with these terms." : " This cannot be undone."}`)) return;
-    const body = { action, note, ...(action === "approve" ? termsBody() : {}) };
-    if (await run(() => api.post(`/api/applications/${id}/decision`, body), (d) => d.message || "Decision recorded.")) { setAction(""); setNote(""); }
-  }
-
-  async function reviseTerms(e) {
-    e.preventDefault();
-    if (await run(() => api.post(`/api/applications/${id}/decision`, { action: "revise_terms", note, ...termsBody() }), "Offer terms updated. The employee has been notified.")) { setRevising(false); setNote(""); }
-  }
-
-  async function cancelOffer(e) {
-    e.preventDefault();
-    if (reason.trim().length < 5) { setError("Please enter a reason of at least 5 characters."); return; }
-    if (!window.confirm("Cancel this offer? The employee will be told and the loan will be closed.")) return;
-    if (await run(() => api.post(`/api/applications/${id}/decision`, { action: "cancel", note: reason }), "Offer cancelled.")) { setCancelling(false); setReason(""); }
-  }
-
-  async function recordDisbursement(e) {
-    e.preventDefault();
-    if (!window.confirm(`Confirm that ${inr(disb.amount || app.approved_amount)} has really been sent to the employee (reference ${disb.reference})? This records that it happened; it does not send any money.`)) return;
-    const body = { method: disb.method, reference: disb.reference, ...(disb.amount !== "" ? { amount: Number(disb.amount) } : {}), ...(disb.disbursed_on ? { disbursed_on: disb.disbursed_on } : {}), ...(disb.first_due_date ? { first_due_date: disb.first_due_date } : {}) };
-    await run(() => api.post(`/api/applications/${id}/disburse`, body), (d) => `Disbursement recorded. ${d.installments} installments generated, first due ${dt(d.first_due_date)}.`);
-  }
-
-  async function recordPayment(e) {
-    e.preventDefault();
-    const n = payFor;
-    if (!window.confirm(`Confirm that installment ${n} was received?`)) return;
-    const body = { ...(pay.reference ? { reference: pay.reference } : {}), ...(pay.paid_on ? { paid_on: pay.paid_on } : {}) };
-    if (await run(() => api.post(`/api/applications/${id}/installments/${n}/pay`, body), (d) => d.loan_status === "completed" ? "Final installment recorded. The loan is fully repaid." : `Installment ${n} recorded. ${d.remaining} remaining.`)) { setPayFor(null); setPay({ reference: "", paid_on: "" }); }
-  }
-
-  const markMissed = (n) => window.confirm(`Mark installment ${n} as missed? The employee will be notified.`) && run(() => api.post(`/api/applications/${id}/installments/${n}/miss`), `Installment ${n} marked as missed.`);
-  const accept = () => window.confirm("Accept this offer on these terms?") && run(() => api.post(`/api/applications/${id}/accept-offer`), "Offer accepted. Your employer will confirm the disbursement.");
-  const submitNow = () => window.confirm("Submit this application for review?") && run(() => api.post(`/api/applications/${id}/submit`), "Application submitted.");
-  async function withdraw(e) {
-    e.preventDefault();
-    if (!window.confirm(app.status === "approved" ? "Decline this offer and close the application?" : "Withdraw this application? This closes it.")) return;
-    if (await run(() => api.post(`/api/applications/${id}/withdraw`, { reason }), "Application withdrawn.")) { setWithdrawing(false); setReason(""); }
-  }
-  const discard = () => window.confirm("Discard this draft and its uploaded documents?") && api.delete(`/api/applications/${id}`).then(() => navigate("/applications")).catch((err) => setError(err.response?.data?.error || "Could not discard the draft"));
-
-  async function downloadDoc(docId, name) {
-    try {
-      const r = await api.get(`/api/documents/${id}/${docId}`, { responseType: "blob" });
-      const url = URL.createObjectURL(r.data);
-      const a = document.createElement("a");
-      a.href = url; a.download = name; a.click();
-      URL.revokeObjectURL(url);
-    } catch { setError("Download failed"); }
-  }
-
-  if (loading) return <div className="flex items-center justify-center min-h-screen"><div className="w-8 h-8 border-3 border-blue-700 border-t-transparent rounded-full animate-spin" /></div>;
-  if (!app) return null;
+  if (loadError && !app) return <Page><ErrorState message={loadError} onRetry={load} /><div className="text-center"><Button variant="ghost" icon="arrow_back" to="/applications">Back to applications</Button></div></Page>;
+  if (!app) return <PageLoading label="Loading application" />;
 
   const s = app.status;
-  const editable = isEmployee && EMPLOYEE_EDITABLE.includes(s);
-  const lastNote = [...(app.history || [])].reverse().find((h) => h.note && h.changed_by_role === "corporate_hr");
+  const termsFor = (a) => ({ approved_amount: a.approved_amount ?? a.loan_amount ?? '', interest_rate: a.interest_rate ?? '', approved_tenure_months: a.approved_tenure_months ?? a.loan_tenure_months ?? '' });
+  const termsBody = () => ({ approved_amount: Number(terms.approved_amount), interest_rate: Number(terms.interest_rate), approved_tenure_months: Number(terms.approved_tenure_months) });
+  const lastNote = [...(app.history || [])].reverse().find((h) => h.note && h.changed_by_role === 'corporate_hr');
   const hasTerms = app.approved_amount != null && app.interest_rate != null && app.approved_tenure_months;
   const sum = app.loan_summary;
-  const nextPayable = app.repayments?.find((r) => r.status !== "paid")?.installment_number;
+  const nextPayable = app.repayments?.find((r) => r.status !== 'paid')?.installment_number;
   const pc = app.policy_check;
+  const editable = employee && EMPLOYEE_EDITABLE.includes(s);
+
+  // ---------------------------------------------------------------- actions
+  const startReview = async () => { if (await confirm({ title: 'Start review?', body: 'The employee will see that their application is being reviewed.', confirmLabel: 'Start review' })) run(() => api.post(`/api/applications/${id}/decision`, { action: 'review', note: '' }), 'Review started.'); };
+  const requestInfo = async () => {
+    const r = await confirm({ title: 'Request more information', body: 'The application goes back to the employee to update and resubmit.', confirmLabel: 'Send request',
+      reason: { label: 'What do you need from the employee?', required: true, min: 5, placeholder: 'e.g. Please upload your latest 3 months of salary slips.', hint: 'Shown to the employee.' } });
+    if (r) run(() => api.post(`/api/applications/${id}/decision`, { action: 'more_info', note: r.reason }), 'Request sent to the employee.');
+  };
+  const reject = async () => {
+    const r = await confirm({ title: 'Reject this application?', tone: 'danger', confirmLabel: 'Reject application', body: 'This is final. The employee will be notified with your reason.',
+      reason: { label: 'Reason for rejection', required: true, min: 5, hint: 'Shown to the employee.' } });
+    if (r) run(() => api.post(`/api/applications/${id}/decision`, { action: 'reject', note: r.reason }), 'Application rejected.');
+  };
+  const cancelOffer = async () => {
+    const r = await confirm({ title: 'Cancel this offer?', tone: 'danger', confirmLabel: 'Cancel offer', body: 'The loan will be closed and the employee told why.',
+      reason: { label: 'Reason', required: true, min: 5, hint: 'Shown to the employee.' } });
+    if (r) run(() => api.post(`/api/applications/${id}/decision`, { action: 'cancel', note: r.reason }), 'Offer cancelled.');
+  };
+  const markMissed = async (n) => { if (await confirm({ title: `Mark installment ${n} as missed?`, tone: 'danger', confirmLabel: 'Mark missed', body: 'The employee will be notified. You can still record the payment later.' })) run(() => api.post(`/api/applications/${id}/installments/${n}/miss`), `Installment ${n} marked as missed.`); };
+  const accept = async () => {
+    if (await confirm({ title: 'Accept this offer?', tone: 'success', confirmLabel: 'Accept offer',
+      body: <>You agree to borrow <b>{inr(app.approved_amount)}</b> at <b>{Number(app.interest_rate)}% p.a.</b> over <b>{app.approved_tenure_months} months</b>, repaid in monthly installments of <b>{inr(app.emi_amount)}</b>.</> }))
+      run(() => api.post(`/api/applications/${id}/accept-offer`), 'Offer accepted. HR will confirm the disbursement.');
+  };
+  const withdraw = async () => {
+    const declining = s === 'approved';
+    const r = await confirm({ title: declining ? 'Decline this offer?' : 'Withdraw this application?', tone: 'danger', confirmLabel: declining ? 'Decline offer' : 'Withdraw',
+      body: 'This closes the application. You can start a new one later.', reason: { label: 'Reason (optional)', required: false, max: 500 } });
+    if (r) run(() => api.post(`/api/applications/${id}/withdraw`, { reason: r.reason }), declining ? 'Offer declined.' : 'Application withdrawn.');
+  };
+  const submitNow = async () => { if (await confirm({ title: s === 'draft' ? 'Submit this application?' : 'Resubmit this application?', confirmLabel: 'Submit', body: 'You will not be able to edit it afterwards unless HR asks for more information.' })) run(() => api.post(`/api/applications/${id}/submit`), 'Application submitted.'); };
+  const discard = async () => {
+    if (!(await confirm({ title: 'Discard this draft?', tone: 'danger', confirmLabel: 'Discard draft', body: 'The draft and its uploaded documents will be deleted.' }))) return;
+    try { await api.delete(`/api/applications/${id}`); toast.success('Draft discarded.'); navigate('/applications'); } catch (err) { toast.error(apiError(err, 'Could not discard the draft')); }
+  };
+
+  async function downloadDoc(docId, name) {
+    try { const r = await api.get(`/api/documents/${id}/${docId}`, { responseType: 'blob' }); downloadBlob(name, r.data); }
+    catch { toast.error('Download failed. The file may have been removed.'); }
+  }
+
+  const openModal = (m) => { setFormError(''); setNote(''); if (m === 'approve' || m === 'revise') setTerms(termsFor(app)); if (m === 'disburse') setDisb({ method: 'bank_transfer', reference: '', amount: '', disbursed_on: isoDay(new Date().toISOString()), first_due_date: '' }); if (m?.pay) setPay({ reference: '', paid_on: isoDay(new Date().toISOString()) }); setModal(m); };
+  const payRow = modal?.pay ? app.repayments.find((x) => x.installment_number === modal.pay) : null;
+
+  // ---------------------------------------------------------------- action panel content
+  const actionPanel = (() => {
+    if (hr && s === 'submitted') return (
+      <Card tone="action"><CardHeader title="New application" subtitle="Start a review, or ask the employee for more information." icon="assignment_ind" />
+        <div className="space-y-2"><Button className="w-full" icon="play_arrow" onClick={startReview} loading={busy}>Start review</Button><Button variant="secondary" className="w-full" icon="help" onClick={requestInfo}>Request more information</Button></div></Card>);
+    if (hr && s === 'under_review') return (
+      <Card tone="action"><CardHeader title="Your decision" subtitle="Approving sends the employee an offer with the terms you set." icon="gavel" />
+        <div className="space-y-2">
+          <Button variant="success" className="w-full" icon="check_circle" onClick={() => openModal('approve')}>Approve and make offer</Button>
+          <Button variant="secondary" className="w-full" icon="help" onClick={requestInfo}>Request more information</Button>
+          <Button variant="danger-outline" className="w-full" icon="cancel" onClick={reject}>Reject</Button>
+        </div></Card>);
+    if (hr && s === 'approved') return (
+      <Card tone="action"><CardHeader title="Waiting for the employee" subtitle="Disbursement can be recorded once they accept the offer." icon="hourglass_top" />
+        <div className="space-y-2"><Button variant="secondary" className="w-full" icon="edit" onClick={() => openModal('revise')}>Revise offer terms</Button><Button variant="danger-outline" className="w-full" icon="block" onClick={cancelOffer}>Cancel offer</Button></div></Card>);
+    if (hr && s === 'disbursement_pending') return (
+      <Card tone="action"><CardHeader title="Record the disbursement" subtitle="The employee accepted. Once the money has actually been sent, record it with its payment reference." icon="account_balance_wallet" />
+        <div className="space-y-2"><Button className="w-full" icon="task_alt" onClick={() => openModal('disburse')}>Record disbursement</Button><Button variant="danger-outline" className="w-full" icon="block" onClick={cancelOffer}>Cancel offer</Button></div>
+        <p className="text-xs text-grey-600 mt-3">This records a payment that already happened. It does not send money.</p></Card>);
+    if (hr && s === 'disbursed' && nextPayable) return (
+      <Card tone="action"><CardHeader title="Collections" subtitle={`Next installment: #${nextPayable}`} icon="payments" />
+        <Button className="w-full" icon="add_card" onClick={() => openModal({ pay: nextPayable })}>Record installment #{nextPayable}</Button></Card>);
+    if (editable) return (
+      <Card tone="action"><CardHeader title={s === 'draft' ? 'Finish your application' : 'Information requested'} subtitle={s === 'draft' ? 'Complete every step, then submit.' : 'Update your application and resubmit it.'} icon="edit_document" />
+        <div className="space-y-2">
+          <Button className="w-full" icon="edit" to={`/applications/${app.id}/edit`}>{s === 'draft' ? 'Continue application' : 'Update application'}</Button>
+          <Button variant="outline" className="w-full" icon="send" onClick={submitNow} loading={busy}>{s === 'draft' ? 'Submit now' : 'Resubmit'}</Button>
+          {s === 'draft' && <Button variant="ghost" className="w-full text-danger-text" icon="delete" onClick={discard}>Discard draft</Button>}
+        </div></Card>);
+    if (employee && s === 'approved' && hasTerms) return (
+      <Card tone="action"><CardHeader title="Your offer" subtitle="Review the terms, then accept or decline." icon="handshake" />
+        <div className="rounded-lg bg-grey-50 ring-1 ring-grey-200 p-4 mb-4">
+          <div className="text-xs text-grey-600">Monthly installment</div>
+          <div className="text-2xl font-semibold tabular-nums">{inr(app.emi_amount)}</div>
+          <div className="text-xs text-grey-600 mt-1">{inr(app.approved_amount)} · {Number(app.interest_rate)}% p.a. · {app.approved_tenure_months} months</div>
+        </div>
+        <div className="grid grid-cols-2 gap-2"><Button variant="success" icon="check" onClick={accept} loading={busy}>Accept</Button><Button variant="danger-outline" onClick={withdraw}>Decline</Button></div></Card>);
+    return null;
+  })();
 
   return (
-    <div className="flex flex-col w-full">
-      <div className="bg-surface-white border-b border-grey-300 px-6 lg:px-8 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4 sticky top-16 z-30 shadow-xs">
-        <div className="flex items-center gap-4">
-          <button onClick={() => navigate("/applications")} aria-label="Back to applications" className="w-9 h-9 rounded-lg border border-grey-300 flex items-center justify-center hover:bg-grey-100">
-            <span className="material-symbols-outlined">arrow_back</span>
-          </button>
-          <div>
-            <div className="text-[11px] font-mono text-grey-600">{app.reference}</div>
-            <h1 className="font-headline-md">{isStaff ? `${app.customer_name} · ` : ""}{app.loan_purpose}</h1>
-            <StatusBadge status={s} />
+    <Page>
+      {/* Header */}
+      <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
+        <div className="flex items-start gap-3 min-w-0">
+          <Button variant="secondary" size="sm" icon="arrow_back" className="mt-1 !px-2" aria-label="Back to applications" onClick={() => (window.history.length > 1 ? navigate(-1) : navigate('/applications'))} />
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-grey-600"><span className="font-mono">{app.reference}</span><span>·</span><span>Created {date(app.created_at)}</span></div>
+            <h1 className="text-2xl font-semibold tracking-tight text-ink-900 mt-1 break-words">{hr ? app.customer_name : app.loan_purpose || 'Untitled draft'}</h1>
+            <div className="flex flex-wrap items-center gap-2 mt-2">
+              <StatusBadge status={s} />
+              {hr && <span className="text-sm text-grey-600">{app.loan_purpose}</span>}
+            </div>
           </div>
         </div>
-        <div className="text-right">
-          <div className="text-[10px] uppercase text-grey-600">Requested</div>
-          <span className="font-display-kpi text-xl font-bold">{inr(app.loan_amount)}</span>
+        <div className="flex gap-6 md:text-right shrink-0">
+          <div><div className="text-xs text-grey-600">Requested</div><div className="text-xl font-semibold tabular-nums">{inr(app.loan_amount)}</div></div>
+          {hasTerms && <div><div className="text-xs text-grey-600">Approved</div><div className="text-xl font-semibold tabular-nums text-success-text">{inr(app.approved_amount)}</div></div>}
         </div>
       </div>
 
-      <div className="px-6 lg:px-8 py-6 space-y-4">
-        {error && <div role="alert" className="bg-danger-fill text-danger-text text-xs p-3 rounded-lg flex items-center gap-2"><span className="material-symbols-outlined">error</span><span>{error}</span></div>}
-        {success && <div role="status" className="bg-success-fill text-success-text text-xs p-3 rounded-lg flex items-center gap-2"><span className="material-symbols-outlined">check_circle</span><span>{success}</span></div>}
+      {s !== 'draft' && <Journey status={s} />}
 
-        <Journey status={s} />
+      {employee && (
+        <Alert tone={['rejected', 'cancelled'].includes(s) ? 'danger' : s === 'more_information_required' || s === 'approved' ? 'warning' : 'info'}>
+          {STATUS_HELP[s]}
+          {['approved', 'rejected', 'more_information_required', 'cancelled'].includes(s) && lastNote && (
+            <div className="mt-2 rounded-md bg-white/70 ring-1 ring-black/5 px-3 py-2 text-ink-900"><b>Note from HR:</b> {lastNote.note}</div>
+          )}
+        </Alert>
+      )}
 
-        {isEmployee && (
-          <div className="bg-blue-50 border border-blue-200 rounded-xl p-4 text-xs text-ink-900">
-            {STATUS_HELP[s]}
-            {["approved", "rejected", "more_information_required", "cancelled"].includes(s) && lastNote && (
-              <div className="mt-2 bg-white border border-blue-200 rounded p-2"><span className="font-semibold">Note from your employer: </span>{lastNote.note}</div>
-            )}
-          </div>
-        )}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <div className="lg:col-span-8 space-y-6">
+          {hr && (
+            <Card>
+              <CardHeader title="Employee" icon="badge" action={app.employee_id && <Badge tone="neutral">ID {app.employee_id}</Badge>} />
+              <div className="flex items-center gap-3 mb-4"><Avatar name={app.customer_name} size="lg" /><div className="min-w-0"><div className="font-semibold truncate">{app.customer_name}</div><div className="text-sm text-grey-600 truncate">{app.customer_email}{app.customer_phone ? ` · ${app.customer_phone}` : ''}</div></div></div>
+              <Facts cols={3} items={[['Department', app.department], ['Designation', app.designation], ['Salary on record', app.monthly_salary ? `${inr(app.monthly_salary)} / month` : 'Not on record']]} />
+            </Card>
+          )}
 
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-          <div className="lg:col-span-7 space-y-6">
-            <Card title="Requested terms">
-              <Facts rows={[["Amount requested", inr(app.loan_amount)], ["Tenure", app.loan_tenure_months ? `${app.loan_tenure_months} months` : "Not specified"],
-                ["Applied", dt(app.submitted_at || app.created_at)], ["Monthly income declared", inr(app.monthly_income_declared)],
-                ["Existing obligations", inr(app.existing_monthly_obligations)], ["Declaration", app.declaration_accepted_at ? `Accepted ${dt(app.declaration_accepted_at)}` : "Not accepted"]]} />
-              {isStaff && (
-                <div className="mt-3"><Facts rows={[["Employee", app.customer_name], ["Email", app.customer_email], ["Employee ID", app.employee_id || "—"], ["Department", app.department || "—"],
-                  ["Designation", app.designation || "—"], ["Monthly salary on record", app.monthly_salary ? inr(app.monthly_salary) : "Not on record"]]} /></div>
+          <Card>
+            <CardHeader title="Requested terms" icon="request_quote" />
+            <Facts cols={3} items={[
+              ['Amount requested', inr(app.loan_amount)], ['Tenure', app.loan_tenure_months ? `${app.loan_tenure_months} months` : null],
+              ['Submitted', app.submitted_at ? dateTime(app.submitted_at) : 'Not yet'],
+              ['Monthly income (declared)', inr(app.monthly_income_declared)], ['Existing EMIs / obligations', app.existing_monthly_obligations == null ? 'None declared' : inr(app.existing_monthly_obligations)],
+              ['Declaration', app.declaration_accepted_at ? `Accepted ${date(app.declaration_accepted_at)}` : 'Not accepted'],
+            ]} />
+            {app.loan_purpose && <div className="mt-4 pt-4 border-t border-grey-200"><div className="text-xs text-grey-600">Purpose</div><p className="text-sm text-ink-900 mt-0.5 whitespace-pre-line">{app.loan_purpose}</p></div>}
+          </Card>
+
+          {hr && pc && ['submitted', 'under_review', 'approved', 'disbursement_pending'].includes(s) && (
+            <Card tone={pc.problems.length ? 'warning' : 'success'}>
+              <CardHeader title="Policy check" subtitle="Against your company's loan policy" icon="rule" />
+              {pc.problems.length === 0
+                ? <div className="flex items-center gap-2 text-sm text-success-text font-medium"><Icon name="verified" filled className="text-[20px]" />Within your company's loan policy.</div>
+                : <ul className="space-y-1.5">{pc.problems.map((p, i) => <li key={i} className="flex gap-2 text-sm text-warning-text"><Icon name="warning" className="text-[18px] mt-px" />{p.message}</li>)}</ul>}
+              {pc.emi_to_income_percent !== null && pc.emi_to_income_percent !== undefined && (
+                <div className="mt-4 pt-4 border-t border-grey-200">
+                  <div className="flex justify-between text-sm mb-1.5"><span className="text-grey-600">Affordability: EMI + existing obligations vs. declared income</span><span className="font-semibold tabular-nums">{pc.emi_to_income_percent}%</span></div>
+                  <div className="h-2 rounded-full bg-grey-100 overflow-hidden"><div className={`h-full rounded-full ${pc.max_emi_income_percent && pc.emi_to_income_percent > Number(pc.max_emi_income_percent) ? 'bg-danger-text' : 'bg-success-text'}`} style={{ width: `${Math.min(100, pc.emi_to_income_percent)}%` }} /></div>
+                  {pc.max_emi_income_percent && <div className="text-xs text-grey-600 mt-1">Policy guideline: up to {Number(pc.max_emi_income_percent)}%</div>}
+                </div>
               )}
             </Card>
+          )}
 
-            {isStaff && pc && ["submitted", "under_review", "approved", "disbursement_pending"].includes(s) && (
-              <Card title="Policy check">
-                {pc.problems.length === 0 ? <p className="text-xs text-success-text font-semibold">Within your company's loan policy.</p> : (
-                  <ul className="list-disc ml-4 text-xs text-danger-text space-y-1">{pc.problems.map((p, i) => <li key={i}>{p.message}</li>)}</ul>
-                )}
-                {pc.emi_to_income_percent !== null && (
-                  <p className={`text-xs mt-3 ${pc.max_emi_income_percent && pc.emi_to_income_percent > Number(pc.max_emi_income_percent) ? "text-danger-text font-semibold" : "text-ink-900"}`}>
-                    Affordability: EMI plus existing obligations are {pc.emi_to_income_percent}% of declared income{pc.max_emi_income_percent ? ` (policy limit ${pc.max_emi_income_percent}%)` : ""}.
-                  </p>
-                )}
-              </Card>
-            )}
-
-            {["approved", "disbursement_pending", "disbursed", "completed", "cancelled"].includes(s) && hasTerms && (
-              <Card title={s === "approved" ? "Offer" : "Approved terms"} tone={s === "cancelled" ? "danger" : "success"}>
-                <Facts rows={[["Approved amount", inr(app.approved_amount)], ["Interest rate", `${Number(app.interest_rate)}% per year`], ["Tenure", `${app.approved_tenure_months} months`], ["Monthly installment (EMI)", inr(app.emi_amount)],
-                  ["Decided on", dt(app.decided_at)], ["Offer accepted", app.offer_accepted_at ? dt(app.offer_accepted_at) : "Not yet"]]} />
-                {app.disbursed_at && (
-                  <div className="mt-3"><Facts rows={[["Disbursed", `${inr(app.disbursed_amount)} on ${dt(app.disbursed_at)}`], ["Method", (app.disbursement_method || "").replace("_", " ")],
-                    ["Payment reference", app.disbursement_reference || "—"], ["First installment due", dt(app.first_due_date)]]} /></div>
-                )}
-                {app.decision_note && <p className="text-xs text-ink-900 mt-3"><span className="font-semibold">Note: </span>{app.decision_note}</p>}
-              </Card>
-            )}
-            {s === "approved" && !hasTerms && isEmployee && <Card><p className="text-xs text-grey-600">Your employer has approved this application but has not recorded the final terms yet.</p></Card>}
-            {s === "rejected" && <Card title="Decision" tone="danger"><p className="text-xs text-ink-900">{app.decision_note || "No reason was recorded."}</p></Card>}
-
-            {app.repayments?.length > 0 && (
-              <Card title="Repayment schedule">
-                {sum && (
-                  <div className="mb-4"><Facts cols={4} rows={[["Outstanding principal", inr(sum.outstanding_principal)], ["Paid so far", inr(sum.paid_total)], ["Installments left", `${sum.remaining} of ${sum.installments}`],
-                    [sum.overdue ? "Overdue" : "Next due", sum.overdue ? `${sum.overdue} installment${sum.overdue > 1 ? "s" : ""}` : (sum.remaining ? dt(sum.next_due_date) : "—")]]} /></div>
-                )}
-                <div className="overflow-x-auto">
-                  <table className="w-full text-xs">
-                    <thead><tr className="text-left text-grey-600 uppercase text-[10px]"><th className="pb-2">#</th><th className="pb-2">Due</th><th className="pb-2 text-right">Principal</th><th className="pb-2 text-right">Interest</th><th className="pb-2 text-right">Total</th><th className="pb-2 pl-3">Status</th>{isStaff && s === "disbursed" && <th className="pb-2" />}</tr></thead>
-                    <tbody className="divide-y divide-grey-300/60">
-                      {app.repayments.map((r) => (
-                        <tr key={r.installment_number} className={r.overdue ? "bg-danger-fill/40" : ""}>
-                          <td className="py-1.5">{r.installment_number}</td><td>{dt(r.due_date)}</td>
-                          <td className="text-right">{inr(r.principal_amount)}</td><td className="text-right">{inr(r.interest_amount)}</td><td className="text-right font-semibold">{inr(r.total_amount)}</td>
-                          <td className="pl-3"><StatusBadge status={r.overdue && r.status !== "missed" ? "overdue" : r.status} />{r.status === "paid" && <div className="text-[10px] text-grey-600 mt-0.5">{dt(r.paid_at)}{r.payment_reference ? ` · ${r.payment_reference}` : ""}</div>}</td>
-                          {isStaff && s === "disbursed" && (
-                            <td className="text-right whitespace-nowrap">
-                              {r.installment_number === nextPayable && <button disabled={busy} onClick={() => { setPayFor(r.installment_number); setPay({ reference: "", paid_on: "" }); }} className="text-blue-700 hover:underline mr-2">Record payment</button>}
-                              {r.status === "scheduled" && r.overdue && <button disabled={busy} onClick={() => markMissed(r.installment_number)} className="text-danger-text hover:underline">Mark missed</button>}
-                            </td>
-                          )}
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+          {['approved', 'disbursement_pending', 'disbursed', 'completed', 'cancelled'].includes(s) && hasTerms && (
+            <Card tone={s === 'cancelled' ? 'danger' : 'success'}>
+              <CardHeader title={s === 'approved' ? 'Offer' : 'Approved terms'} icon="handshake" action={app.offer_accepted_at && <Badge tone="success" icon="check">Accepted {date(app.offer_accepted_at)}</Badge>} />
+              <Facts cols={4} items={[['Approved amount', inr(app.approved_amount)], ['Interest rate', `${Number(app.interest_rate)}% p.a.`], ['Tenure', `${app.approved_tenure_months} months`], ['Monthly EMI', inr(app.emi_amount)]]} />
+              {app.disbursed_at && (
+                <div className="mt-4 pt-4 border-t border-grey-200">
+                  <Facts cols={4} items={[['Disbursed', inr(app.disbursed_amount)], ['On', date(app.disbursed_at)], ['Method', METHOD_LABELS[app.disbursement_method] || app.disbursement_method], ['Payment reference', <span className="font-mono text-xs">{app.disbursement_reference}</span>]]} />
                 </div>
-                {isStaff && payFor && (
-                  <form onSubmit={recordPayment} className="mt-4 border border-blue-600/30 rounded-lg p-4 space-y-3 bg-blue-50/50">
-                    <div className="text-xs font-semibold">Record payment for installment {payFor}: {inr(app.repayments.find((x) => x.installment_number === payFor)?.total_amount)}</div>
-                    <div className="grid grid-cols-2 gap-3">
-                      <label className="text-xs font-semibold">Date received<input type="date" value={pay.paid_on} onChange={(e) => setPay((p) => ({ ...p, paid_on: e.target.value }))} className={field} /><span className="text-[10px] font-normal text-grey-600">Blank = today</span></label>
-                      <label className="text-xs font-semibold">Reference (optional)<input value={pay.reference} maxLength={100} onChange={(e) => setPay((p) => ({ ...p, reference: e.target.value }))} className={field} /></label>
-                    </div>
-                    <div className="flex gap-2"><button disabled={busy} className="px-4 py-2 bg-blue-700 text-white rounded-lg text-xs font-semibold disabled:opacity-50">Confirm payment received</button><button type="button" onClick={() => setPayFor(null)} className="px-4 py-2 border border-grey-300 rounded-lg text-xs">Cancel</button></div>
-                  </form>
-                )}
-              </Card>
-            )}
-            {s === "disbursement_pending" && isEmployee && null}
+              )}
+              {app.decision_note && <p className="text-sm text-ink-700 mt-4 pt-4 border-t border-grey-200"><b>HR note:</b> {app.decision_note}</p>}
+            </Card>
+          )}
+          {s === 'approved' && !hasTerms && employee && <Alert tone="info">Your application has been approved, but HR has not recorded the final terms yet.</Alert>}
+          {s === 'rejected' && <Card tone="danger"><CardHeader title="Decision" icon="cancel" /><p className="text-sm text-ink-900">{app.decision_note || 'No reason was recorded.'}</p></Card>}
 
-            <Card title="Documents">
-              <div className="space-y-2">
-                {app.documents?.map((d) => (
-                  <div key={d.id} className="flex items-center justify-between p-3 bg-grey-100 rounded-lg text-xs">
-                    <span className="flex items-center gap-2 flex-1 min-w-0"><span className="material-symbols-outlined">description</span>
-                      <span className="truncate">{d.original_name}</span><span className="text-[10px] uppercase text-grey-600 whitespace-nowrap">{DOC_LABELS[d.document_type] || d.document_type}</span></span>
-                    <button onClick={() => downloadDoc(d.id, d.original_name)} className="px-2 py-1 bg-white border border-grey-300 rounded text-blue-700 hover:bg-blue-100 text-[10px] font-semibold ml-3">Download</button>
-                  </div>
-                ))}
-                {(!app.documents || app.documents.length === 0) && <p className="text-grey-600 text-xs italic">No documents</p>}
+          {app.repayments?.length > 0 && (
+            <Card padded={false} className="overflow-hidden">
+              <div className="p-5 pb-0"><CardHeader title="Repayment schedule" icon="calendar_month" /></div>
+              {sum && (
+                <div className="px-5 pb-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {[['Outstanding principal', inr(sum.outstanding_principal)], ['Paid so far', inr(sum.paid_total)], ['Installments left', `${sum.remaining} of ${sum.installments}`],
+                    [sum.overdue ? 'Overdue' : 'Next due', sum.overdue ? `${sum.overdue} installment${sum.overdue > 1 ? 's' : ''}` : sum.remaining ? date(sum.next_due_date) : '—']].map(([k, v]) => (
+                    <div key={k} className={`rounded-lg px-3 py-2.5 ${k === 'Overdue' ? 'bg-danger-fill' : 'bg-grey-50 ring-1 ring-grey-200'}`}><div className="text-xs text-grey-600">{k}</div><div className={`text-sm font-semibold tabular-nums mt-0.5 ${k === 'Overdue' ? 'text-danger-text' : ''}`}>{v}</div></div>
+                  ))}
+                </div>
+              )}
+              <div className={table.wrap}>
+                <table className={table.base}>
+                  <thead className={table.thead}><tr><th className={table.th}>#</th><th className={table.th}>Due</th><th className={`${table.th} text-right`}>Principal</th><th className={`${table.th} text-right`}>Interest</th><th className={`${table.th} text-right`}>Installment</th><th className={table.th}>Status</th>{hr && s === 'disbursed' && <th className={table.th}><span className="sr-only">Actions</span></th>}</tr></thead>
+                  <tbody>
+                    {app.repayments.map((r) => (
+                      <tr key={r.installment_number} className={`${table.tr} ${r.overdue && r.status !== 'paid' ? 'bg-danger-fill/40' : ''}`}>
+                        <td className={`${table.td} tabular-nums text-grey-600`}>{r.installment_number}</td>
+                        <td className={`${table.td} whitespace-nowrap`}>{date(r.due_date)}</td>
+                        <td className={`${table.td} text-right tabular-nums`}>{inr(r.principal_amount)}</td>
+                        <td className={`${table.td} text-right tabular-nums text-grey-600`}>{inr(r.interest_amount)}</td>
+                        <td className={`${table.td} text-right tabular-nums font-semibold`}>{inr(r.total_amount)}</td>
+                        <td className={table.td}>
+                          <StatusBadge status={r.overdue && r.status === 'scheduled' ? 'overdue' : r.status} />
+                          {r.status === 'paid' && <div className="text-[11px] text-grey-600 mt-0.5">{date(r.paid_at)}{r.payment_reference ? ` · ${r.payment_reference}` : ''}</div>}
+                        </td>
+                        {hr && s === 'disbursed' && (
+                          <td className={`${table.td} text-right whitespace-nowrap`}>
+                            {r.installment_number === nextPayable && <Button size="sm" variant="outline" onClick={() => openModal({ pay: r.installment_number })}>Record payment</Button>}
+                            {r.status === 'scheduled' && r.overdue && <Button size="sm" variant="ghost" className="text-danger-text ml-1" onClick={() => markMissed(r.installment_number)}>Mark missed</Button>}
+                          </td>
+                        )}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             </Card>
-          </div>
+          )}
 
-          <div className="lg:col-span-5 space-y-6">
-            {/* ---------------------------------------------------------------- employee actions */}
-            {editable && (
-              <Card title={s === "draft" ? "Finish your application" : "Information requested"} tone="action">
-                <div className="space-y-3">
-                  <Link to={`/applications/${app.id}/edit`} className="block text-center w-full bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold py-2.5 rounded-lg">{s === "draft" ? "Continue application" : "Update application"}</Link>
-                  <button onClick={submitNow} disabled={busy} className="w-full border border-blue-700 text-blue-700 hover:bg-blue-100 text-xs font-semibold py-2.5 rounded-lg disabled:opacity-50">{busy ? "Working..." : s === "draft" ? "Submit now" : "Resubmit"}</button>
-                  {s === "draft" && <button onClick={discard} className="w-full text-xs text-danger-text hover:underline">Discard this draft</button>}
-                </div>
-              </Card>
+          <Card>
+            <CardHeader title="Documents" icon="folder" subtitle={app.documents?.length ? `${app.documents.length} file${app.documents.length === 1 ? '' : 's'}` : undefined} />
+            {!app.documents?.length ? <EmptyState compact icon="folder_off" title="No documents uploaded" /> : (
+              <ul className="divide-y divide-grey-200 -my-2">
+                {app.documents.map((d) => (
+                  <li key={d.id} className="flex items-center gap-3 py-3">
+                    <span className="w-9 h-9 rounded-lg bg-grey-100 text-grey-600 flex items-center justify-center shrink-0"><Icon name={/pdf/i.test(d.mime_type || d.original_name) ? 'picture_as_pdf' : 'image'} className="text-[20px]" /></span>
+                    <div className="min-w-0 flex-1"><div className="text-sm font-medium truncate">{d.original_name}</div><div className="text-xs text-grey-600">{DOC_LABELS[d.document_type] || d.document_type}{d.size_bytes ? ` · ${Math.round(d.size_bytes / 1024)} KB` : ''}{d.uploaded_at ? ` · ${date(d.uploaded_at)}` : ''}</div></div>
+                    <Button variant="secondary" size="sm" icon="download" onClick={() => downloadDoc(d.id, d.original_name)}>Download</Button>
+                  </li>
+                ))}
+              </ul>
             )}
+          </Card>
+        </div>
 
-            {isEmployee && s === "approved" && hasTerms && (
-              <Card title="Your decision" tone="action">
-                <p className="text-xs text-ink-900 mb-3">By accepting you agree to borrow <strong>{inr(app.approved_amount)}</strong> at <strong>{Number(app.interest_rate)}%</strong> per year over <strong>{app.approved_tenure_months} months</strong> (EMI <strong>{inr(app.emi_amount)}</strong>).</p>
-                <div className="flex gap-2">
-                  <button onClick={accept} disabled={busy} className="flex-1 bg-success-text text-surface-white text-xs font-semibold py-2.5 rounded-lg disabled:opacity-50">Accept offer</button>
-                  <button onClick={() => { setWithdrawing(true); setReason(""); }} disabled={busy} className="flex-1 border border-danger-text text-danger-text text-xs font-semibold py-2.5 rounded-lg disabled:opacity-50">Decline</button>
-                </div>
-              </Card>
-            )}
+        <div className="lg:col-span-4 space-y-6 lg:sticky lg:top-20">
+          {actionPanel}
+          {employee && WITHDRAWABLE.includes(s) && s !== 'approved' && (
+            <Button variant="ghost" className="w-full text-grey-600" icon="undo" onClick={withdraw}>Withdraw application</Button>
+          )}
 
-            {isEmployee && WITHDRAWABLE.includes(s) && s !== "approved" && !withdrawing && (
-              <button onClick={() => { setWithdrawing(true); setReason(""); }} className="w-full border border-grey-300 text-grey-600 hover:bg-grey-100 text-xs font-semibold py-2.5 rounded-lg">Withdraw application</button>
+          <Card>
+            <CardHeader title={employee ? 'Timeline' : 'History'} icon="history" />
+            {!app.history?.length ? <p className="text-sm text-grey-600">No activity yet.</p> : (
+              <ol className="relative space-y-5 before:absolute before:left-[7px] before:top-2 before:bottom-2 before:w-px before:bg-grey-300">
+                {[...app.history].reverse().map((h, i) => (
+                  <li key={i} className="relative pl-7">
+                    <span className={`absolute left-0 top-1 w-[15px] h-[15px] rounded-full ring-4 ring-white ${i === 0 ? 'bg-blue-700' : 'bg-grey-400'}`} />
+                    <StatusBadge status={h.to_status} />
+                    {h.note && <p className="text-sm text-ink-900 bg-grey-50 ring-1 ring-grey-200 rounded-md px-3 py-2 mt-2 whitespace-pre-line">{h.note}</p>}
+                    <div className="text-xs text-grey-600 mt-1.5">{h.changed_by_name || 'System'} · {dateTime(h.created_at)}</div>
+                  </li>
+                ))}
+              </ol>
             )}
-            {isEmployee && withdrawing && (
-              <Card title={s === "approved" ? "Decline offer" : "Withdraw application"} tone="danger">
-                <form onSubmit={withdraw} className="space-y-3">
-                  <label className="block text-xs font-semibold">Reason (optional)<textarea rows={2} maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} className={field} /></label>
-                  <div className="flex gap-2"><button disabled={busy} className="flex-1 bg-danger-text text-white text-xs font-semibold py-2 rounded-lg disabled:opacity-50">Confirm</button><button type="button" onClick={() => setWithdrawing(false)} className="flex-1 border border-grey-300 text-xs py-2 rounded-lg">Keep application</button></div>
-                </form>
-              </Card>
-            )}
-
-            {/* ---------------------------------------------------------------- HR actions */}
-            {isStaff && HR_ACTIONS_BY_STATUS[s] && (
-              <Card title="Decision" tone="action">
-                <form onSubmit={decide} className="space-y-3">
-                  <label className="block text-xs font-semibold">Action
-                    <select value={action} onChange={(e) => { setAction(e.target.value); if (e.target.value === "approve") setTerms(termsFor(app)); }} required className={field}>
-                      <option value="">Select...</option>
-                      {HR_ACTIONS_BY_STATUS[s].map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-                    </select>
-                  </label>
-                  {action === "approve" && (
-                    <div className="grid grid-cols-3 gap-3">
-                      <label className="block text-xs font-semibold">Amount (₹)<input type="number" min="1" max={app.loan_amount} required value={terms.approved_amount} onChange={(e) => setTerms((t) => ({ ...t, approved_amount: e.target.value }))} className={field} /></label>
-                      <label className="block text-xs font-semibold">Rate (% p.a.)<input type="number" min="0" max="100" step="0.01" required value={terms.interest_rate} onChange={(e) => setTerms((t) => ({ ...t, interest_rate: e.target.value }))} className={field} /></label>
-                      <label className="block text-xs font-semibold">Tenure (months)<input type="number" min="1" max="600" value={terms.approved_tenure_months} onChange={(e) => setTerms((t) => ({ ...t, approved_tenure_months: e.target.value }))} className={field} /></label>
-                      <p className="col-span-3 text-[10px] text-grey-600">These become the employee's offer. The monthly installment is calculated from them on a reducing balance. Amount cannot exceed {inr(app.loan_amount)}.</p>
-                    </div>
-                  )}
-                  <label className="block text-xs font-semibold">{REASON_REQUIRED.includes(action) ? "Reason (required)" : "Notes"}
-                    <textarea rows={3} value={note} maxLength={2000} required={REASON_REQUIRED.includes(action)} onChange={(e) => setNote(e.target.value)} placeholder="Add notes..." className={field} /></label>
-                  <button type="submit" disabled={busy || !action} className="w-full bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold py-2.5 rounded-lg disabled:opacity-50">{busy ? "Submitting..." : "Submit decision"}</button>
-                </form>
-              </Card>
-            )}
-
-            {isStaff && s === "approved" && (
-              <Card title="Waiting for the employee" tone="action">
-                <p className="text-xs text-ink-900">The offer has been sent. Disbursement can be recorded after the employee accepts it.</p>
-                {!revising ? <button onClick={() => { setRevising(true); setTerms(termsFor(app)); setNote(""); }} className="mt-3 w-full border border-blue-700 text-blue-700 text-xs font-semibold py-2 rounded-lg">Revise offer terms</button> : (
-                  <form onSubmit={reviseTerms} className="mt-3 space-y-3">
-                    <div className="grid grid-cols-3 gap-3">
-                      <label className="block text-xs font-semibold">Amount (₹)<input type="number" min="1" max={app.loan_amount} required value={terms.approved_amount} onChange={(e) => setTerms((t) => ({ ...t, approved_amount: e.target.value }))} className={field} /></label>
-                      <label className="block text-xs font-semibold">Rate (% p.a.)<input type="number" min="0" max="100" step="0.01" required value={terms.interest_rate} onChange={(e) => setTerms((t) => ({ ...t, interest_rate: e.target.value }))} className={field} /></label>
-                      <label className="block text-xs font-semibold">Tenure (months)<input type="number" min="1" max="600" value={terms.approved_tenure_months} onChange={(e) => setTerms((t) => ({ ...t, approved_tenure_months: e.target.value }))} className={field} /></label>
-                    </div>
-                    <textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} placeholder="Why are the terms changing? (shown to the employee)" className={field} />
-                    <div className="flex gap-2"><button disabled={busy} className="flex-1 bg-blue-700 text-white text-xs font-semibold py-2 rounded-lg disabled:opacity-50">Update offer</button><button type="button" onClick={() => setRevising(false)} className="flex-1 border border-grey-300 text-xs py-2 rounded-lg">Cancel</button></div>
-                  </form>
-                )}
-              </Card>
-            )}
-
-            {isStaff && s === "disbursement_pending" && (
-              <Card title="Record disbursement" tone="action">
-                <p className="text-xs text-ink-900 mb-3">The employee accepted the offer. After the money has actually been sent, record it here with its payment reference. This only <strong>records</strong> the payment; it does not send money. Recording it creates the repayment schedule.</p>
-                <form onSubmit={recordDisbursement} className="space-y-3">
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="block text-xs font-semibold">Method<select value={disb.method} onChange={(e) => setDisb((d) => ({ ...d, method: e.target.value }))} className={field}>{METHODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
-                    <label className="block text-xs font-semibold">Payment reference *<input required minLength={3} maxLength={100} value={disb.reference} onChange={(e) => setDisb((d) => ({ ...d, reference: e.target.value }))} placeholder="bank / payroll transaction id" className={field} /></label>
-                    <label className="block text-xs font-semibold">Amount sent (₹)<input type="number" min="1" max={app.approved_amount} value={disb.amount} onChange={(e) => setDisb((d) => ({ ...d, amount: e.target.value }))} placeholder={String(app.approved_amount)} className={field} /></label>
-                    <label className="block text-xs font-semibold">Date sent<input type="date" value={disb.disbursed_on} onChange={(e) => setDisb((d) => ({ ...d, disbursed_on: e.target.value }))} className={field} /></label>
-                    <label className="block text-xs font-semibold col-span-2">First installment due<input type="date" value={disb.first_due_date} onChange={(e) => setDisb((d) => ({ ...d, first_due_date: e.target.value }))} className={field} /><span className="text-[10px] font-normal text-grey-600">Blank = one month after the date sent</span></label>
-                  </div>
-                  <button disabled={busy} className="w-full bg-blue-700 hover:bg-blue-800 text-white text-xs font-semibold py-2.5 rounded-lg disabled:opacity-50">{busy ? "Recording..." : "Confirm funds were sent"}</button>
-                </form>
-              </Card>
-            )}
-
-            {isStaff && ["approved", "disbursement_pending"].includes(s) && (
-              !cancelling ? <button onClick={() => { setCancelling(true); setReason(""); }} className="w-full border border-danger-text text-danger-text hover:bg-danger-fill text-xs font-semibold py-2.5 rounded-lg">Cancel this offer</button> : (
-                <Card title="Cancel offer" tone="danger">
-                  <form onSubmit={cancelOffer} className="space-y-3">
-                    <label className="block text-xs font-semibold">Reason (required, shown to the employee)<textarea rows={2} required minLength={5} maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value)} className={field} /></label>
-                    <div className="flex gap-2"><button disabled={busy} className="flex-1 bg-danger-text text-white text-xs font-semibold py-2 rounded-lg disabled:opacity-50">Cancel offer</button><button type="button" onClick={() => setCancelling(false)} className="flex-1 border border-grey-300 text-xs py-2 rounded-lg">Keep offer</button></div>
-                  </form>
-                </Card>
-              )
-            )}
-
-            <Card title={isEmployee ? "Application timeline" : "History"}>
-              {(!app.history || app.history.length === 0) ? <p className="text-grey-600 text-xs italic">No history</p> : (
-                <ol className="relative pl-6 space-y-4 before:absolute before:left-2 before:top-2 before:bottom-2 before:w-0.5 before:bg-grey-300">
-                  {app.history.map((h, i) => (
-                    <li key={i} className="relative text-xs">
-                      <div className="absolute -left-6 top-1 w-2.5 h-2.5 rounded-full bg-blue-700 ring-4 ring-white" />
-                      <StatusBadge status={h.to_status} />
-                      {h.note && <p className="text-ink-900 bg-grey-100 p-2 rounded text-[11px] mt-1 border border-grey-300/50">{h.note}</p>}
-                      <div className="text-grey-600 text-[10px] mt-1">{h.changed_by_name || "System"} · {new Date(h.created_at).toLocaleString("en-IN")}</div>
-                    </li>
-                  ))}
-                </ol>
-              )}
-            </Card>
-          </div>
+          </Card>
         </div>
       </div>
-    </div>
+
+      {/* ---------------------------------------------------------------- modals */}
+      {(modal === 'approve' || modal === 'revise') && (
+        <Modal title={modal === 'approve' ? 'Approve and make an offer' : 'Revise offer terms'} subtitle={`${app.customer_name} · requested ${inr(app.loan_amount)}${app.loan_tenure_months ? ` over ${app.loan_tenure_months} months` : ''}`} onClose={() => setModal(null)} size="lg"
+          footer={<><Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button><Button variant={modal === 'approve' ? 'success' : 'primary'} type="submit" form="terms-form" loading={busy}>{modal === 'approve' ? 'Approve and send offer' : 'Update offer'}</Button></>}>
+          <form id="terms-form" className="space-y-4" onSubmit={(e) => { e.preventDefault(); run(() => api.post(`/api/applications/${id}/decision`, { action: modal === 'approve' ? 'approve' : 'revise_terms', note, ...termsBody() }), modal === 'approve' ? 'Approved. The employee has been sent the offer.' : 'Offer updated. The employee has been notified.'); }}>
+            {formError && <Alert tone="danger">{formError}</Alert>}
+            <TermsFields terms={terms} setTerms={setTerms} maxAmount={app.loan_amount} />
+            <TextArea label={modal === 'approve' ? 'Note to the employee (optional)' : 'Why are the terms changing?'} rows={2} maxLength={2000} value={note} onChange={(e) => setNote(e.target.value)} hint="Shown to the employee." />
+          </form>
+        </Modal>
+      )}
+
+      {modal === 'disburse' && (
+        <Modal title="Record disbursement" subtitle={`Approved ${inr(app.approved_amount)} for ${app.customer_name}`} onClose={() => setModal(null)} size="lg"
+          footer={<><Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button><Button type="submit" form="disb-form" loading={busy} icon="task_alt">Confirm funds were sent</Button></>}>
+          <form id="disb-form" className="space-y-4" onSubmit={async (e) => {
+            e.preventDefault();
+            const body = { method: disb.method, reference: disb.reference.trim(), ...(disb.amount !== '' ? { amount: Number(disb.amount) } : {}), ...(disb.disbursed_on ? { disbursed_on: disb.disbursed_on } : {}), ...(disb.first_due_date ? { first_due_date: disb.first_due_date } : {}) };
+            run(() => api.post(`/api/applications/${id}/disburse`, body), (d) => `Disbursement recorded. ${d.installments} installments scheduled, first due ${date(d.first_due_date)}.`);
+          }}>
+            {formError && <Alert tone="danger">{formError}</Alert>}
+            <Alert tone="warning">Only record this after the money has actually left your account. Recording it creates the employee's repayment schedule and cannot be undone.</Alert>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <SelectField label="Payment method" required value={disb.method} onChange={(e) => setDisb((d) => ({ ...d, method: e.target.value }))} options={Object.entries(METHOD_LABELS)} />
+              <TextField label="Payment reference" required minLength={3} maxLength={100} value={disb.reference} onChange={(e) => setDisb((d) => ({ ...d, reference: e.target.value }))} placeholder="UTR / transaction ID" hint="Must be unique" />
+              <TextField label="Amount sent" prefix="₹" type="number" min="1" max={app.approved_amount} value={disb.amount} onChange={(e) => setDisb((d) => ({ ...d, amount: e.target.value }))} placeholder={String(Number(app.approved_amount))} hint="Leave blank for the full approved amount" />
+              <TextField label="Date sent" type="date" max={isoDay(new Date().toISOString())} value={disb.disbursed_on} onChange={(e) => setDisb((d) => ({ ...d, disbursed_on: e.target.value }))} />
+              <TextField className="sm:col-span-2" label="First installment due" type="date" value={disb.first_due_date} onChange={(e) => setDisb((d) => ({ ...d, first_due_date: e.target.value }))} hint="Leave blank for one month after the date sent" />
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {payRow && (
+        <Modal title={`Record installment #${payRow.installment_number}`} subtitle={`${inr(payRow.total_amount)} due ${date(payRow.due_date)}`} onClose={() => setModal(null)} size="sm"
+          footer={<><Button variant="secondary" onClick={() => setModal(null)}>Cancel</Button><Button type="submit" form="pay-form" loading={busy} icon="check">Confirm payment received</Button></>}>
+          <form id="pay-form" className="space-y-4" onSubmit={(e) => {
+            e.preventDefault();
+            const n = payRow.installment_number;
+            run(() => api.post(`/api/applications/${id}/installments/${n}/pay`, { ...(pay.reference.trim() ? { reference: pay.reference.trim() } : {}), ...(pay.paid_on ? { paid_on: pay.paid_on } : {}) }),
+              (d) => (d.loan_status === 'completed' ? 'Final installment recorded — the loan is fully repaid.' : `Installment ${n} recorded. ${d.remaining} remaining.`));
+          }}>
+            {formError && <Alert tone="danger">{formError}</Alert>}
+            <p className="text-sm text-ink-700">Record the full installment of <b>{inr(payRow.total_amount)}</b> as received.</p>
+            <TextField label="Date received" type="date" max={isoDay(new Date().toISOString())} value={pay.paid_on} onChange={(e) => setPay((p) => ({ ...p, paid_on: e.target.value }))} />
+            <TextField label="Reference" maxLength={100} value={pay.reference} onChange={(e) => setPay((p) => ({ ...p, reference: e.target.value }))} hint="Optional — payroll run, UTR or receipt number" />
+          </form>
+        </Modal>
+      )}
+    </Page>
   );
 }

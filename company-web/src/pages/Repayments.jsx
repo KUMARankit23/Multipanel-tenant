@@ -1,85 +1,73 @@
-import { useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import api from '../api';
-import StatusBadge from '../components/ui/StatusBadge';
+import { Avatar, Card, EmptyState, ErrorState, Kpi, Page, PageHeader, Pagination, SkeletonRows, StatusBadge, Tabs, table } from '../components/ui';
+import { apiError, date, inr, inrCompact, num } from '../lib/format';
 
 const VIEWS = [['overdue', 'Overdue'], ['upcoming', 'Due in 30 days'], ['missed', 'Marked missed'], ['all', 'All unpaid']];
-const inr = (n) => `₹${Number(n).toLocaleString('en-IN')}`;
+const PAGE_SIZE = 25;
+const daysLate = (d) => Math.max(0, Math.floor((Date.now() - new Date(d).getTime()) / 86400000));
 
 // HR's collections list across all disbursed loans. Payments are recorded on each loan's page.
 export default function Repayments() {
-  const [view, setView] = useState('overdue');
-  const [page, setPage] = useState(1);
+  const navigate = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const view = VIEWS.some(([k]) => k === params.get('view')) ? params.get('view') : 'overdue';
+  const page = Math.max(1, parseInt(params.get('page'), 10) || 1);
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
-  const limit = 25;
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
     setData(null); setError('');
-    api.get(`/api/repayments?view=${view}&page=${page}&limit=${limit}`).then((r) => setData(r.data))
-      .catch((e) => setError(e.response?.data?.error || 'Could not load repayments'));
-  }, [view, page]);
+    api.get(`/api/repayments?view=${view}&page=${page}&limit=${PAGE_SIZE}`).then((r) => setData(r.data))
+      .catch((e) => setError(apiError(e, 'Could not load repayments')));
+  }, [view, page, reload]);
 
   const s = data?.summary;
-  const pages = data ? Math.max(1, Math.ceil(data.total / limit)) : 1;
-
   return (
-    <div className="max-w-6xl mx-auto w-full px-6 py-8 space-y-6">
-      <div>
-        <h1 className="font-headline-md text-ink-900">Repayments</h1>
-        <p className="text-xs text-grey-600 mt-1">Installments due on disbursed loans. Open a loan to record a payment you have received.</p>
-      </div>
-
+    <Page>
+      <PageHeader title="Repayments" subtitle="Installments due on disbursed loans. Open a loan to record a payment you have received or mark one as missed." />
       {s && (
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          {[['Active loans', s.active_loans], ['Outstanding principal', inr(s.outstanding_principal)],
-            ['Overdue', `${s.overdue_count} · ${inr(s.overdue_amount)}`], ['Due in 30 days', `${s.due_30_count} · ${inr(s.due_30_amount)}`]].map(([k, v]) => (
-            <div key={k} className="bg-surface-white rounded-xl border border-grey-300 p-4 shadow-sm"><div className="text-[10px] uppercase text-grey-600">{k}</div><div className="font-display-kpi text-ink-900 mt-1 text-lg">{v}</div></div>
-          ))}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+          <Kpi label="Active loans" icon="payments" value={num(s.active_loans)} />
+          <Kpi label="Outstanding principal" icon="account_balance" value={inrCompact(s.outstanding_principal)} />
+          <Kpi label="Overdue" icon="warning" tone="danger" value={num(s.overdue_count)} hint={`${inr(s.overdue_amount)} past due`} emphasis={Number(s.overdue_count) > 0} />
+          <Kpi label="Due in 30 days" icon="event_upcoming" tone="warning" value={num(s.due_30_count)} hint={inr(s.due_30_amount)} />
         </div>
       )}
-
-      <div className="flex gap-1.5 overflow-x-auto" role="tablist">
-        {VIEWS.map(([key, label]) => (
-          <button key={key} role="tab" aria-selected={view === key} onClick={() => { setView(key); setPage(1); }}
-            className={`px-3 py-1.5 rounded-lg text-xs whitespace-nowrap ${view === key ? 'bg-blue-700 text-surface-white font-semibold' : 'text-grey-600 hover:bg-grey-100'}`}>{label}</button>
-        ))}
-      </div>
-
-      {error && <div role="alert" className="bg-danger-fill text-danger-text text-xs p-3 rounded-lg">{error}</div>}
-      {!data && !error && <div className="flex justify-center py-16"><div className="w-8 h-8 border-3 border-blue-700 border-t-transparent rounded-full animate-spin" /></div>}
-
-      {data && (
-        <div className="bg-surface-white rounded-xl border border-grey-300 shadow-sm overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-sm">
-              <thead><tr className="bg-grey-100 text-ink-700 text-[11px] uppercase tracking-wider border-b border-grey-300">
-                <th className="py-3 px-4">Employee</th><th className="py-3 px-4">Loan</th><th className="py-3 px-4">Installment</th><th className="py-3 px-4">Due</th><th className="py-3 px-4 text-right">Amount</th><th className="py-3 px-4">Status</th><th className="py-3 px-4" />
-              </tr></thead>
-              <tbody className="divide-y divide-grey-300/70 text-xs">
-                {data.data.map((r) => (
-                  <tr key={`${r.application_id}-${r.installment_number}`} className={r.overdue ? 'bg-danger-fill/30' : ''}>
-                    <td className="py-3 px-4"><div className="font-table-cell-bold text-ink-900">{r.full_name}</div><div className="text-[11px] text-grey-600">{r.employee_id || r.email}</div></td>
-                    <td className="py-3 px-4 font-mono text-[11px]">{r.reference}</td>
-                    <td className="py-3 px-4">#{r.installment_number}</td>
-                    <td className="py-3 px-4">{new Date(r.due_date).toLocaleDateString('en-IN')}</td>
-                    <td className="py-3 px-4 text-right font-semibold">{inr(r.total_amount)}</td>
-                    <td className="py-3 px-4"><StatusBadge status={r.overdue && r.status !== 'missed' ? 'overdue' : r.status} /></td>
-                    <td className="py-3 px-4 text-right"><Link to={`/applications/${r.application_id}`} className="text-blue-700 font-semibold">Open ›</Link></td>
-                  </tr>
-                ))}
-                {data.data.length === 0 && <tr><td colSpan={7} className="py-10 text-center text-grey-600">{view === 'overdue' ? 'Nothing is overdue.' : 'No installments in this view.'}</td></tr>}
-              </tbody>
-            </table>
-          </div>
-          {pages > 1 && (
-            <div className="flex items-center justify-between px-4 py-3 border-t border-grey-300 text-xs">
-              <span>Page {page} of {pages} · {data.total} installments</span>
-              <div className="flex gap-2"><button disabled={page <= 1} onClick={() => setPage((p) => p - 1)} className="px-3 py-1 border border-grey-300 rounded disabled:opacity-40">Previous</button><button disabled={page >= pages} onClick={() => setPage((p) => p + 1)} className="px-3 py-1 border border-grey-300 rounded disabled:opacity-40">Next</button></div>
-            </div>
-          )}
+      <Card padded={false} className="overflow-hidden">
+        <div className="p-4 border-b border-grey-200">
+          <Tabs tabs={VIEWS.map(([id, label]) => ({ id, label, count: id === 'overdue' ? s?.overdue_count : id === 'upcoming' ? s?.due_30_count : undefined, alert: id === 'overdue' }))}
+            value={view} onChange={(id) => setParams({ view: id }, { replace: true })} />
         </div>
-      )}
-    </div>
+        {error ? <ErrorState message={error} onRetry={() => setReload((x) => x + 1)} />
+          : !data ? <SkeletonRows rows={6} cols={6} />
+            : data.data.length === 0 ? <EmptyState icon={view === 'overdue' ? 'task_alt' : 'event_available'} title={view === 'overdue' ? 'Nothing is overdue' : 'No installments in this view'} />
+              : (
+                <>
+                  <div className={table.wrap}>
+                    <table className={table.base}>
+                      <thead className={table.thead}><tr><th className={table.th}>Employee</th><th className={table.th}>Loan</th><th className={table.th}>Installment</th><th className={table.th}>Due</th><th className={`${table.th} text-right`}>Amount</th><th className={table.th}>Status</th><th className={table.th}><span className="sr-only">Open</span></th></tr></thead>
+                      <tbody>
+                        {data.data.map((r) => (
+                          <tr key={`${r.application_id}-${r.installment_number}`} className={`${table.tr} cursor-pointer ${r.overdue ? 'bg-danger-fill/25' : ''}`} onClick={() => navigate(`/applications/${r.application_id}`)}>
+                            <td className={table.td}><div className="flex items-center gap-3"><Avatar name={r.full_name} size="sm" /><div className="min-w-0"><div className="font-medium truncate max-w-[200px]">{r.full_name}</div><div className="text-xs text-grey-600">{r.employee_id || r.email}</div></div></div></td>
+                            <td className={`${table.td} font-mono text-xs text-grey-600`}>{r.reference}</td>
+                            <td className={`${table.td} tabular-nums`}>#{r.installment_number}</td>
+                            <td className={`${table.td} whitespace-nowrap`}>{date(r.due_date)}{r.overdue && <div className="text-xs text-danger-text font-medium">{daysLate(r.due_date)} days late</div>}</td>
+                            <td className={`${table.td} text-right tabular-nums font-semibold`}>{inr(r.total_amount)}</td>
+                            <td className={table.td}><StatusBadge status={r.overdue && r.status === 'scheduled' ? 'overdue' : r.status} /></td>
+                            <td className={`${table.td} text-right`}><Link to={`/applications/${r.application_id}`} onClick={(e) => e.stopPropagation()} className="text-sm font-semibold text-blue-700 hover:underline">Record</Link></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  <Pagination page={page} pageSize={PAGE_SIZE} total={data.total} noun="installments" onChange={(p) => setParams({ view, page: String(p) }, { replace: true })} />
+                </>
+              )}
+      </Card>
+    </Page>
   );
 }

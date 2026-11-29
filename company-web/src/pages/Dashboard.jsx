@@ -1,324 +1,188 @@
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../api';
 import EmployeeDashboard from './EmployeeDashboard';
+import { Avatar, Button, Card, CardHeader, EmptyState, ErrorState, Icon, Kpi, Page, PageHeader, PageLoading, StatusBadge, table } from '../components/ui';
+import { apiError, date, inr, inrCompact, num, pct, timeAgo } from '../lib/format';
+import { getUser, isHR } from '../lib/session';
 
-const STATUS_BADGE = {
-  draft: 'bg-grey-100 text-grey-700',
-  submitted: 'bg-info-fill text-info-text',
-  under_review: 'bg-warning-fill text-warning-text',
-  more_information_required: 'bg-warning-fill text-warning-text',
-  approved: 'bg-success-fill text-success-text',
-  rejected: 'bg-danger-fill text-danger-text',
-};
+const PENDING = 'submitted,under_review';
 
-const STATUS_ICON = {
-  draft: 'description',
-  submitted: 'send',
-  under_review: 'hourglass_top',
-  more_information_required: 'info',
-  approved: 'check_circle',
-  rejected: 'cancel',
-};
+function ActionTile({ icon, label, count, hint, to, tone }) {
+  const hot = Number(count) > 0;
+  const color = !hot ? 'text-grey-500 bg-grey-100' : tone === 'danger' ? 'text-danger-text bg-danger-fill' : tone === 'warning' ? 'text-warning-text bg-warning-fill' : 'text-blue-700 bg-blue-50';
+  return (
+    <Link to={to} className={`group flex items-center gap-4 rounded-xl border bg-white p-4 no-underline text-inherit transition-all hover:shadow-md ${hot ? 'border-grey-300 hover:border-blue-600/50' : 'border-grey-200'}`}>
+      <span className={`w-11 h-11 rounded-xl flex items-center justify-center shrink-0 ${color}`}><Icon name={icon} className="text-[22px]" /></span>
+      <span className="min-w-0 flex-1">
+        <span className={`block text-2xl font-semibold tabular-nums leading-7 ${hot && tone === 'danger' ? 'text-danger-text' : 'text-ink-900'}`}>{num(count ?? 0)}</span>
+        <span className="block text-sm font-medium text-ink-900">{label}</span>
+        <span className="block text-xs text-grey-600 line-clamp-2">{hint}</span>
+      </span>
+      <Icon name="chevron_right" className="text-[20px] text-grey-400 group-hover:text-blue-700" />
+    </Link>
+  );
+}
 
-// Employees get their own dashboard; this component is the Corporate HR dashboard.
-function StaffDashboard() {
-  const [summary, setSummary] = useState(null);
-  const [recent, setRecent] = useState([]);
-  const [headcount, setHeadcount] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
-  const isStaff = user.role === 'corporate_hr';
-
-  useEffect(() => {
-    const tasks = [api.get('/api/applications?limit=5')];
-    if (isStaff) tasks.push(api.get('/api/reports/summary'), api.get('/api/employees/summary'));
-    Promise.all(tasks)
-      .then(([a, s, h]) => {
-        setRecent(a.data.data || []);
-        if (s) setSummary(s.data);
-        if (h) setHeadcount(h.data);
-      })
-      .finally(() => setLoading(false));
-  }, []);
-
-  if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-50">
-        <div className="text-center">
-          <div className="w-16 h-16 border-4 border-blue-600 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-          <p className="font-headline-md text-blue-700 text-xl font-bold">Loading Dashboard...</p>
-        </div>
+function Trend({ rows }) {
+  const max = Math.max(1, ...rows.map((t) => Number(t.submitted)));
+  if (!rows.length) return <EmptyState compact icon="bar_chart" title="No applications in the last 12 months" />;
+  return (
+    <div>
+      <div className="flex items-end gap-2 h-40" role="img" aria-label="Applications received per month">
+        {rows.map((t) => {
+          const total = Number(t.submitted);
+          const approved = Number(t.approved);
+          const rejected = Number(t.rejected);
+          return (
+            <div key={t.month} className="flex-1 min-w-0 flex flex-col items-center justify-end h-full group relative">
+              <span className="text-[11px] font-semibold tabular-nums text-ink-700 mb-1">{total}</span>
+              <div className="w-full max-w-10 rounded-t-md bg-blue-100 overflow-hidden flex flex-col justify-end" style={{ height: `${(total / max) * 100}%`, minHeight: 4 }}>
+                <div className="bg-danger-text/70" style={{ height: `${total ? (rejected / total) * 100 : 0}%` }} />
+                <div className="bg-blue-700" style={{ height: `${total ? (approved / total) * 100 : 0}%` }} />
+              </div>
+              <div className="absolute bottom-full mb-6 hidden group-hover:block z-10 whitespace-nowrap rounded-md bg-ink-900 text-white text-[11px] px-2 py-1 shadow">
+                {t.month}: {total} received · {approved} approved · {rejected} rejected
+              </div>
+            </div>
+          );
+        })}
       </div>
-    );
-  }
+      <div className="flex gap-2 mt-2 border-t border-grey-200 pt-2">
+        {rows.map((t) => <div key={t.month} className="flex-1 min-w-0 text-center text-[10px] text-grey-600 truncate">{new Date(`${t.month}-01`).toLocaleDateString('en-IN', { month: 'short' })}</div>)}
+      </div>
+      <div className="flex flex-wrap gap-4 mt-3 text-xs text-grey-600">
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-blue-700" />Approved</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-danger-text/70" />Rejected</span>
+        <span className="flex items-center gap-1.5"><span className="w-3 h-3 rounded-sm bg-blue-100 ring-1 ring-blue-200" />Other / pending</span>
+      </div>
+    </div>
+  );
+}
+
+function HRDashboard() {
+  const [data, setData] = useState(null);
+  const [error, setError] = useState('');
+
+  const load = useCallback(() => {
+    setError('');
+    Promise.all([
+      api.get('/api/reports/summary'),
+      api.get('/api/employees/summary'),
+      api.get(`/api/applications?status=${PENDING}&sort=oldest&limit=6`),
+      api.get('/api/applications?status=disbursement_pending&sort=oldest&limit=5'),
+      api.get('/api/repayments?view=overdue&limit=5'),
+    ]).then(([s, h, q, d, o]) => setData({ summary: s.data, headcount: h.data, queue: q.data, disburse: d.data, overdue: o.data }))
+      .catch((err) => setError(apiError(err, 'Could not load the overview')));
+  }, []);
+  useEffect(() => { load(); }, [load]);
+
+  if (error) return <Page><ErrorState message={error} onRetry={load} /></Page>;
+  if (!data) return <PageLoading label="Loading overview" />;
+
+  const { summary: s, headcount: h, queue, disburse, overdue } = data;
+  const a = s.applications;
+  const pendingCount = Number(a.submitted) + Number(a.under_review);
+  const user = getUser();
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-grey-50 via-surface-white to-blue-50">
-      {/* Hero Header */}
-      <div className="relative overflow-hidden bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 px-6 lg:px-8 py-12 lg:py-16 shadow-lg">
-        {/* Animated background shapes */}
-        <div className="absolute inset-0 overflow-hidden">
-          <div className="absolute -top-40 -right-40 w-80 h-80 bg-blue-600/20 rounded-full blur-3xl animate-pulse" />
-          <div className="absolute -bottom-40 -left-40 w-80 h-80 bg-indigo-600/20 rounded-full blur-3xl animate-pulse" style={{ animationDelay: '1s' }} />
-        </div>
+    <Page>
+      <PageHeader eyebrow={new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}
+        title={`Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 17 ? 'afternoon' : 'evening'}, ${user?.name?.split(' ')[0] || ''}`}
+        subtitle="Here is what needs attention in your company's loan programme."
+        actions={<>
+          <Button variant="secondary" icon="person_add" to="/employees?add=1">Add employee</Button>
+          <Button icon="assignment" to={`/applications?status=${PENDING}`}>Review queue</Button>
+        </>} />
 
-        <div className="relative z-10">
-          <div className="flex items-center justify-between mb-6">
-            <div>
-              <div className="inline-flex items-center gap-2 bg-surface-white/20 border border-surface-white/50 text-surface-white text-xs font-semibold px-3 py-1.5 rounded-full mb-4 backdrop-blur-sm">
-                <span className="w-2 h-2 rounded-full bg-success-text animate-pulse" />
-                Welcome
-              </div>
-              <h1 className="font-headline-lg text-3xl lg:text-4xl font-bold text-surface-white tracking-tight mb-2">
-                {isStaff ? '💼 Loan Dashboard' : `Welcome back, ${user.full_name?.split(' ')[0] || 'Employee'}!`}
-              </h1>
-              <p className="font-body-default text-surface-white/80 text-sm lg:text-base">
-                {isStaff
-                  ? 'Manage and review employee loan applications'
-                  : 'Track your loan applications and manage your account'}
-              </p>
-            </div>
-          </div>
-        </div>
-      </div>
+      <section aria-label="Needs your attention" className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5 gap-3">
+        <ActionTile icon="assignment_late" label="Awaiting decision" count={pendingCount} hint={`${num(a.submitted)} new · ${num(a.under_review)} in review`} to={`/applications?status=${PENDING}`} />
+        <ActionTile icon="help" label="Info requested" count={a.more_info_required} hint="Waiting on the employee" to="/applications?status=more_information_required" tone="warning" />
+        <ActionTile icon="account_balance_wallet" label="Ready to disburse" count={a.awaiting_disbursement} hint="Offer accepted by employee" to="/applications?status=disbursement_pending" />
+        <ActionTile icon="warning" label="Overdue installments" count={s.book.overdue_installments} hint={`${inr(s.book.overdue_amount)} past due`} to="/repayments" tone="danger" />
+        <ActionTile icon="how_to_reg" label="To verify" count={h.pending_verification} hint="Employees awaiting verification" to="/employees?verification=pending&status=active" tone="warning" />
+      </section>
 
-      <div className="px-6 lg:px-8 py-8">
-        {/* Staff Stats Grid */}
-        {isStaff && summary && (
-          <div className="mb-8">
-            <h3 className="font-label-field text-ink-900 text-xs font-semibold uppercase tracking-wider mb-4">
-              Quick Statistics
-            </h3>
-            <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-6 gap-4">
-              {[
-                {
-                  label: 'Total',
-                  value: summary.applications?.total,
-                  icon: 'list',
-                  color: 'from-blue-600 to-blue-700',
-                  textColor: 'text-blue-700',
-                },
-                {
-                  label: 'Submitted',
-                  value: summary.applications?.submitted,
-                  icon: 'send',
-                  color: 'from-cyan-600 to-cyan-700',
-                  textColor: 'text-cyan-700',
-                },
-                {
-                  label: 'In Review',
-                  value: summary.applications?.under_review,
-                  icon: 'hourglass_top',
-                  color: 'from-amber-600 to-amber-700',
-                  textColor: 'text-amber-700',
-                },
-                {
-                  label: 'Approved',
-                  value: summary.applications?.approved,
-                  icon: 'check_circle',
-                  color: 'from-green-600 to-green-700',
-                  textColor: 'text-green-700',
-                },
-                {
-                  label: 'Rejected',
-                  value: summary.applications?.rejected,
-                  icon: 'cancel',
-                  color: 'from-red-600 to-red-700',
-                  textColor: 'text-red-700',
-                },
-                {
-                  label: 'Awaiting Acceptance',
-                  value: summary.applications?.awaiting_acceptance,
-                  icon: 'handshake',
-                  color: 'from-teal-600 to-teal-700',
-                  textColor: 'text-teal-700',
-                },
-                {
-                  label: 'To Disburse',
-                  value: summary.applications?.awaiting_disbursement,
-                  icon: 'account_balance_wallet',
-                  color: 'from-indigo-600 to-indigo-700',
-                  textColor: 'text-indigo-700',
-                },
-                {
-                  label: 'Overdue Installments',
-                  value: summary.book?.overdue_installments,
-                  icon: 'warning',
-                  color: 'from-red-600 to-red-700',
-                  textColor: 'text-red-700',
-                },
-                {
-                  label: 'Needs Info',
-                  value: summary.applications?.more_info_required,
-                  icon: 'info',
-                  color: 'from-orange-500 to-orange-600',
-                  textColor: 'text-orange-700',
-                },
-                {
-                  label: 'Active Employees',
-                  value: headcount ? headcount.active : summary.total_customers,
-                  icon: 'group',
-                  color: 'from-purple-600 to-purple-700',
-                  textColor: 'text-purple-700',
-                },
-                {
-                  label: 'Pending Invites',
-                  value: headcount?.pending_invitations,
-                  icon: 'mail',
-                  color: 'from-slate-500 to-slate-600',
-                  textColor: 'text-slate-700',
-                },
-              ].map((stat) => (
-                <div
-                  key={stat.label}
-                  className="bg-gradient-to-br from-surface-white to-grey-50 rounded-xl p-4 border border-grey-300/50 shadow-sm hover:shadow-md transition-all hover:border-grey-400"
-                >
-                  <div className={`inline-flex items-center justify-center w-10 h-10 rounded-lg bg-gradient-to-br ${stat.color} mb-3`}>
-                    <span className={`material-symbols-outlined text-surface-white text-[18px]`}>{stat.icon}</span>
-                  </div>
-                  <div className={`font-display-kpi ${stat.textColor} leading-none mb-1`}>{stat.value ?? 0}</div>
-                  <div className="font-label-meta text-grey-600 text-[10px] uppercase">{stat.label}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
+      <section aria-label="Loan book" className="grid grid-cols-2 lg:grid-cols-5 gap-3">
+        <Kpi label="Active loans" icon="payments" value={num(s.book.active_loans)} hint={`${num(a.completed)} fully repaid`} to="/applications?status=disbursed" />
+        <Kpi label="Outstanding" icon="account_balance" value={inrCompact(s.book.outstanding_principal)} hint="Principal still to be repaid" />
+        <Kpi label="Disbursed" icon="north_east" tone="success" value={inrCompact(s.metrics.disbursed_amount)} hint="Confirmed by HR" />
+        <Kpi label="Collected" icon="south_west" tone="success" value={inrCompact(s.book.collected)} hint="Installments received" />
+        <Kpi label="Approval rate" icon="percent" tone="neutral" value={pct(s.metrics.approval_rate)} hint={`${num(s.metrics.decided)} decided · ${num(h.active)} active employees`} />
+      </section>
 
-        {/* Recent Applications Table */}
-        <div className="bg-surface-white rounded-2xl border border-grey-300/50 shadow-lg overflow-hidden hover:shadow-xl transition-shadow">
-          <div className="px-6 lg:px-8 py-5 border-b border-grey-300/50 flex items-center justify-between bg-gradient-to-r from-surface-white to-grey-50">
-            <div>
-              <h2 className="font-label-field text-ink-900 text-sm font-semibold uppercase tracking-wider">
-                {isStaff ? 'Recent Applications' : 'My Applications'}
-              </h2>
-              <p className="font-body-dense text-grey-600 text-[11px] mt-0.5">
-                {recent.length} application{recent.length !== 1 ? 's' : ''}
-              </p>
-            </div>
-            <Link to="/applications" className="font-label-field text-blue-700 hover:text-blue-800 text-xs font-semibold uppercase flex items-center gap-1 transition-colors">
-              View all
-              <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
-            </Link>
-          </div>
-
-          {recent.length === 0 ? (
-            <div className="py-20 px-6 text-center">
-              <div className="w-16 h-16 rounded-full bg-grey-100 flex items-center justify-center mx-auto mb-4">
-                <span className="material-symbols-outlined text-4xl text-grey-400">folder_open</span>
-              </div>
-              <p className="font-body-dense text-grey-600 text-sm font-semibold mb-2">No applications yet</p>
-              <p className="font-body-dense text-grey-500 text-xs mb-4">
-                {!isStaff && 'Start by creating your first loan application'}
-              </p>
-              {!isStaff && (
-                <Link
-                  to="/applications/new"
-                  className="inline-flex items-center gap-2 bg-blue-700 hover:bg-blue-800 text-surface-white px-4 py-2 rounded-lg font-label-field text-xs font-semibold transition-all"
-                >
-                  <span className="material-symbols-outlined text-[14px]">add</span>
-                  Create Application
-                </Link>
-              )}
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr className="bg-grey-50 border-b border-grey-300/50">
-                    {[
-                      isStaff && 'Employee',
-                      'Loan Purpose',
-                      'Amount',
-                      'Tenure',
-                      'Status',
-                      'Applied',
-                      'Action',
-                    ]
-                      .filter(Boolean)
-                      .map((header) => (
-                        <th
-                          key={header}
-                          className="px-6 py-3 text-left font-label-meta text-grey-700 text-[10px] uppercase tracking-wider"
-                        >
-                          {header}
-                        </th>
-                      ))}
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-grey-300/50">
-                  {recent.map((app) => (
-                    <tr key={app.id} className="hover:bg-grey-50/50 transition-colors">
-                      {isStaff && (
-                        <td className="px-6 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center font-table-cell-bold text-blue-700 text-xs flex-shrink-0">
-                              {app.customer_name?.split(' ').map(n => n[0]).join('').slice(0, 2)}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="font-table-cell-bold text-ink-900 text-xs">{app.customer_name}</div>
-                              <div className="font-body-dense text-grey-600 text-[10px] truncate">{app.customer_email}</div>
-                            </div>
-                          </div>
-                        </td>
-                      )}
-                      <td className="px-6 py-4 font-body-dense text-ink-900 text-xs">{app.loan_purpose}</td>
-                      <td className="px-6 py-4 font-table-cell-bold text-ink-900 text-xs">
-                        ₹{Number(app.loan_amount).toLocaleString()}
-                      </td>
-                      <td className="px-6 py-4 font-body-dense text-grey-700 text-xs">
-                        {app.loan_tenure_months} months @ {app.interest_rate}%
-                      </td>
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-1.5">
-                          <span className={`material-symbols-outlined text-[14px]`}>{STATUS_ICON[app.status]}</span>
-                          <span className={`font-label-field text-[10px] font-bold px-2.5 py-1 rounded-lg ${STATUS_BADGE[app.status]}`}>
-                            {app.status.replace(/_/g, ' ')}
-                          </span>
-                        </div>
-                      </td>
-                      <td className="px-6 py-4 font-body-dense text-grey-600 text-xs">
-                        {new Date(app.created_at).toLocaleDateString('en-IN', {
-                          year: 'numeric',
-                          month: 'short',
-                          day: 'numeric',
-                        })}
-                      </td>
-                      <td className="px-6 py-4">
-                        <Link
-                          to={`/applications/${app.id}`}
-                          className="inline-flex items-center gap-1 font-label-field text-blue-700 hover:text-blue-800 text-xs font-semibold transition-colors hover:underline"
-                        >
-                          View
-                          <span className="material-symbols-outlined text-[12px]">arrow_forward</span>
+      <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
+        <Card padded={false} className="xl:col-span-2 overflow-hidden">
+          <div className="px-5 pt-5"><CardHeader title="Review queue" subtitle="Oldest first — applications waiting for your decision"
+            action={<Button variant="ghost" size="sm" iconRight="arrow_forward" to={`/applications?status=${PENDING}&sort=oldest`}>All {num(queue.total)}</Button>} /></div>
+          {queue.data.length === 0 ? <EmptyState compact icon="task_alt" title="Queue is clear" body="No applications are waiting for a decision." /> : (
+            <div className={table.wrap}>
+              <table className={table.base}>
+                <thead className={table.thead}><tr><th className={table.th}>Employee</th><th className={table.th}>Reference</th><th className={`${table.th} text-right`}>Amount</th><th className={table.th}>Status</th><th className={table.th}>Waiting</th></tr></thead>
+                <tbody>
+                  {queue.data.map((x) => (
+                    <tr key={x.id} className={table.tr}>
+                      <td className={table.td}>
+                        <Link to={`/applications/${x.id}`} className="flex items-center gap-3 no-underline text-inherit">
+                          <Avatar name={x.customer_name} size="sm" />
+                          <span className="min-w-0"><span className="block font-medium truncate max-w-[180px] hover:text-blue-700">{x.customer_name}</span><span className="block text-xs text-grey-600 truncate max-w-[180px]">{x.loan_purpose}</span></span>
                         </Link>
                       </td>
+                      <td className={`${table.td} font-mono text-xs text-grey-600`}>{x.reference}</td>
+                      <td className={`${table.td} text-right font-semibold tabular-nums`}>{inr(x.loan_amount)}</td>
+                      <td className={table.td}><StatusBadge status={x.status} /></td>
+                      <td className={`${table.td} text-xs text-grey-600 whitespace-nowrap`}>{timeAgo(x.submitted_at || x.created_at)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
-        </div>
+        </Card>
 
-        {/* Mobile CTA */}
-        {!isStaff && (
-          <div className="lg:hidden mt-8 fixed bottom-6 left-6 right-6 z-40">
-            <Link
-              to="/applications/new"
-              className="block w-full bg-gradient-to-r from-blue-700 to-indigo-700 text-surface-white py-3 rounded-lg font-label-field text-sm font-semibold text-center flex items-center justify-center gap-2 shadow-lg active:scale-95 transition-transform"
-            >
-              <span className="material-symbols-outlined">add_circle</span>
-              Apply for Loan
-            </Link>
-          </div>
-        )}
+        <div className="space-y-6">
+          <Card>
+            <CardHeader title="Overdue installments" icon="warning" action={<Button variant="ghost" size="sm" to="/repayments">Collections</Button>} />
+            {overdue.data.length === 0 ? <p className="text-sm text-grey-600">Nothing is overdue.</p> : (
+              <ul className="divide-y divide-grey-200 -my-2">
+                {overdue.data.map((r) => (
+                  <li key={`${r.application_id}-${r.installment_number}`}>
+                    <Link to={`/applications/${r.application_id}`} className="flex items-center justify-between gap-3 py-2.5 no-underline text-inherit hover:text-blue-700">
+                      <span className="min-w-0"><span className="block text-sm font-medium truncate">{r.full_name}</span><span className="block text-xs text-grey-600">#{r.installment_number} · due {date(r.due_date)}</span></span>
+                      <span className="text-sm font-semibold text-danger-text tabular-nums">{inr(r.total_amount)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+          <Card>
+            <CardHeader title="Ready to disburse" icon="account_balance_wallet" />
+            {disburse.data.length === 0 ? <p className="text-sm text-grey-600">No accepted offers are waiting for disbursement.</p> : (
+              <ul className="divide-y divide-grey-200 -my-2">
+                {disburse.data.map((x) => (
+                  <li key={x.id}>
+                    <Link to={`/applications/${x.id}`} className="flex items-center justify-between gap-3 py-2.5 no-underline text-inherit hover:text-blue-700">
+                      <span className="min-w-0"><span className="block text-sm font-medium truncate">{x.customer_name}</span><span className="block text-xs text-grey-600 font-mono">{x.reference}</span></span>
+                      <span className="text-sm font-semibold tabular-nums">{inr(x.approved_amount ?? x.loan_amount)}</span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Card>
+        </div>
       </div>
-    </div>
+
+      <Card>
+        <CardHeader title="Applications received" subtitle="Last 12 months, by the month each application was created"
+          action={<Button variant="ghost" size="sm" iconRight="arrow_forward" to="/reports">Full report</Button>} />
+        <Trend rows={s.trend || []} />
+      </Card>
+    </Page>
   );
 }
 
 export default function Dashboard() {
-  const user = JSON.parse(localStorage.getItem('user') || '{}');
-  return user.role === 'corporate_hr' ? <StaffDashboard /> : <EmployeeDashboard />;
+  return isHR() ? <HRDashboard /> : <EmployeeDashboard />;
 }
