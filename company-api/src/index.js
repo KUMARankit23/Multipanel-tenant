@@ -61,6 +61,9 @@ app.use('/api/profile', profileRoutes);
 app.use('/api/notifications', notificationsRoutes);
 app.use('/api/policy', policyRoutes);
 app.use('/api/repayments', repaymentsRoutes);
+// Aggregate counts for the control plane (shared-key protected; disabled unless INTERNAL_METRICS_KEY is set).
+// Deliberately outside the suspension gate so the Super Admin still sees a suspended company's figures.
+app.use('/internal', require('./routes/internal'));
 
 app.get('/health', (req, res) => {
   res.json({
