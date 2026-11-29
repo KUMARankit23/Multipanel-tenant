@@ -1,183 +1,98 @@
-import { useState, useEffect } from 'react';
-import { Outlet, NavLink, useNavigate } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Outlet, NavLink, Link, useLocation, useNavigate } from 'react-router-dom';
+import { Avatar, Icon, IconButton } from './ui';
+import { endSession, getAdmin } from '../lib/session';
 
 const NAV = [
-  { to: '/dashboard', icon: 'shield_person', label: 'Platform Tenants', tag: 'Super Admin Control' },
-  { to: '/companies', icon: 'add_business',  label: 'Tenant Provisioning', tag: 'Super Admin Control' },
-  { to: '/audit',     icon: 'policy',        label: 'Audit & Compliance',  tag: 'Super Admin Control' },
+  { to: '/dashboard', icon: 'space_dashboard', label: 'Platform overview' },
+  { to: '/companies', icon: 'domain', label: 'Partner companies' },
+  { to: '/audit', icon: 'history', label: 'Audit log' },
 ];
 
-export default function Layout() {
+function Sidebar({ onNavigate }) {
+  return (
+    <div className="flex h-full flex-col bg-navy-950 text-white">
+      <div className="h-16 shrink-0 px-5 flex items-center gap-3 border-b border-white/10">
+        <span className="w-9 h-9 rounded-lg bg-blue-700 flex items-center justify-center shadow-sm"><Icon name="account_balance" className="text-[20px]" /></span>
+        <div className="min-w-0">
+          <div className="text-sm font-semibold leading-tight">Indi Rupee</div>
+          <div className="text-[11px] text-white/60 leading-tight mt-0.5">Platform control plane</div>
+        </div>
+      </div>
+      <nav aria-label="Main" className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5">
+        {NAV.map((n) => (
+          <NavLink key={n.to} to={n.to} onClick={onNavigate}
+            className={({ isActive }) => `flex items-center gap-3 h-10 px-3 rounded-lg text-sm transition-colors ${
+              isActive ? 'bg-white/12 text-white font-semibold shadow-[inset_3px_0_0_#4FA3E8]' : 'text-white/70 hover:bg-white/6 hover:text-white'}`}>
+            <Icon name={n.icon} className="text-[20px]" /><span>{n.label}</span>
+          </NavLink>
+        ))}
+      </nav>
+      <div className="px-5 py-4 border-t border-white/10 text-[11px] text-white/45 leading-relaxed">
+        You see aggregate figures only. Employee records stay inside each company's own environment.
+      </div>
+    </div>
+  );
+}
+
+function UserMenu({ admin }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef(null);
   const navigate = useNavigate();
-  let admin = {};
-  try {
-    const raw = localStorage.getItem('admin_info');
-    if (raw && raw !== 'undefined' && raw !== 'null') {
-      admin = JSON.parse(raw);
-    }
-  } catch (e) {
-    admin = {};
-  }
-  const initials = admin?.name?.split(' ').map(n => n[0]).join('').toUpperCase().slice(0, 2) || 'SA';
-
-  // Support session countdown simulation (5 minutes)
-  const [secondsLeft, setSecondsLeft] = useState(278); // 4m 38s
-  const [sessionActive, setSessionActive] = useState(true);
-
   useEffect(() => {
-    if (!sessionActive || secondsLeft <= 0) return;
-    const interval = setInterval(() => setSecondsLeft(s => (s > 0 ? s - 1 : 0)), 1000);
-    return () => clearInterval(interval);
-  }, [sessionActive, secondsLeft]);
+    const onDoc = (e) => { if (box.current && !box.current.contains(e.target)) setOpen(false); };
+    const onKey = (e) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', onDoc);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
+  }, []);
+  return (
+    <div className="relative" ref={box}>
+      <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} aria-haspopup="menu" className="flex items-center gap-2.5 rounded-lg pl-1 pr-2 py-1 hover:bg-grey-100 cursor-pointer">
+        <Avatar name={admin?.name || 'Super Admin'} size="sm" tone="dark" />
+        <span className="hidden sm:flex flex-col items-start leading-tight">
+          <span className="text-sm font-medium text-ink-900 max-w-[160px] truncate">{admin?.name || 'Super Admin'}</span>
+          <span className="text-[11px] text-grey-600">Super Admin</span>
+        </span>
+        <Icon name="expand_more" className="text-[18px] text-grey-600" />
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 mt-2 w-64 rounded-xl border border-grey-300 bg-white shadow-xl z-50 overflow-hidden animate-fade-in">
+          <div className="px-4 py-3 border-b border-grey-200"><div className="text-sm font-semibold truncate">{admin?.name}</div><div className="text-xs text-grey-600 truncate">{admin?.email}</div></div>
+          <Link role="menuitem" to="/account" onClick={() => setOpen(false)} className="flex items-center gap-3 px-4 py-2.5 text-sm text-ink-900 hover:bg-grey-50 no-underline"><Icon name="manage_accounts" className="text-[18px] text-grey-600" />My account</Link>
+          <button role="menuitem" type="button" onClick={() => { endSession(); navigate('/login', { replace: true }); }}
+            className="w-full flex items-center gap-3 px-4 py-2.5 text-sm text-danger-text hover:bg-danger-fill cursor-pointer border-t border-grey-200"><Icon name="logout" className="text-[18px]" />Sign out</button>
+        </div>
+      )}
+    </div>
+  );
+}
 
-  const formatTimer = (secs) => {
-    const m = Math.floor(secs / 60).toString().padStart(2, '0');
-    const s = (secs % 60).toString().padStart(2, '0');
-    return `${m}:${s}`;
-  };
-
-  const handleSignOut = () => {
-    localStorage.clear();
-    navigate('/login');
-  };
+export default function Layout() {
+  const admin = getAdmin();
+  const [drawer, setDrawer] = useState(false);
+  const location = useLocation();
+  useEffect(() => { setDrawer(false); window.scrollTo(0, 0); }, [location.pathname]);
 
   return (
-    <div className="min-h-screen bg-grey-100 text-ink-900 font-body-default">
-      {/* Institutional Navy Fixed Sidebar */}
-      <aside className="fixed left-0 top-0 h-full w-64 bg-navy-950 text-surface-white z-50 flex flex-col justify-between border-r border-navy-900 shadow-[0_4px_12px_rgba(8,43,82,0.12)]">
-        <div className="flex flex-col flex-1 min-h-0">
-          {/* Masthead */}
-          <div className="h-16 px-space-lg flex items-center justify-between border-b border-navy-900 bg-navy-950">
-            <div className="flex items-center gap-space-sm">
-              <div className="w-8 h-8 rounded bg-primary-container flex items-center justify-center text-surface-white shadow-sm">
-                <span className="material-symbols-outlined text-[20px]">account_balance</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="font-title-sm text-surface-white leading-none">Indi Rupee</span>
-                <span className="font-label-meta text-outline-variant uppercase tracking-wider mt-0.5">Loan Platform</span>
-              </div>
-            </div>
-          </div>
-
-          {/* Active Portal Scope Strip */}
-          <div className="p-space-md border-b border-navy-900 bg-navy-900/60">
-            <div className="flex items-center justify-between mb-space-xs">
-              <span className="font-label-meta text-outline-variant uppercase tracking-wider">Active Portal</span>
-              <span className="px-2 py-0.5 rounded text-[10px] font-semibold bg-success-fill text-success-text uppercase">Online</span>
-            </div>
-            <div className="flex items-center justify-between px-space-sm py-1.5 rounded bg-navy-950 border border-navy-900">
-              <div className="flex items-center gap-space-sm">
-                <span className="material-symbols-outlined text-info-text text-[18px]">domain</span>
-                <span className="font-table-cell-bold text-surface-white truncate max-w-[130px]">Multi-Tenant Fleet</span>
-              </div>
-              <span className="material-symbols-outlined text-outline-variant text-[16px]">verified</span>
-            </div>
-          </div>
-
-          {/* Navigation Links */}
-          <div className="flex-1 overflow-y-auto px-space-sm py-space-md space-y-space-md">
-            <div className="space-y-1">
-              <div className="px-space-sm py-1 font-label-meta text-outline-variant uppercase tracking-wider">
-                Super Admin Control Plane
-              </div>
-              <nav className="space-y-1">
-                {NAV.map((n) => (
-                  <NavLink
-                    key={n.to}
-                    to={n.to}
-                    className={({ isActive }) =>
-                      `flex items-center gap-space-sm px-space-sm py-2.5 rounded-lg transition-colors text-sm font-medium ${
-                        isActive
-                          ? 'bg-blue-700 text-surface-white font-semibold shadow-sm'
-                          : 'text-outline-variant hover:bg-navy-900 hover:text-surface-white'
-                      }`
-                    }
-                  >
-                    <span className="material-symbols-outlined text-[19px]">{n.icon}</span>
-                    <span>{n.label}</span>
-                  </NavLink>
-                ))}
-              </nav>
-            </div>
-          </div>
+    <div className="min-h-screen bg-grey-100">
+      <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[200] focus:bg-white focus:px-3 focus:py-2 focus:rounded-lg">Skip to content</a>
+      <aside className="hidden lg:block fixed inset-y-0 left-0 w-64 z-40"><Sidebar /></aside>
+      {drawer && (
+        <div className="lg:hidden fixed inset-0 z-[90]">
+          <div className="absolute inset-0 bg-navy-950/50 animate-fade-in" onClick={() => setDrawer(false)} />
+          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] shadow-2xl"><Sidebar onNavigate={() => setDrawer(false)} /></aside>
         </div>
-
-        {/* User Card in Footer */}
-        <div className="p-space-md border-t border-navy-900 bg-navy-950">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-space-sm min-w-0">
-              <div className="w-8 h-8 rounded-full bg-blue-700 flex items-center justify-center font-table-cell-bold text-surface-white text-xs flex-shrink-0">
-                {initials}
-              </div>
-              <div className="flex flex-col min-w-0">
-                <span className="font-table-cell-bold text-surface-white leading-tight truncate">
-                  {admin.name || 'Master Admin'}
-                </span>
-                <span className="font-label-meta text-outline-variant truncate">Super Administrator</span>
-              </div>
-            </div>
-            <button
-              onClick={handleSignOut}
-              className="text-outline-variant hover:text-danger-text transition-colors p-1.5 rounded hover:bg-navy-900"
-              title="Sign Out"
-            >
-              <span className="material-symbols-outlined text-[20px]">logout</span>
-            </button>
+      )}
+      <div className="lg:pl-64">
+        <header className="sticky top-0 z-30 h-16 bg-white/95 backdrop-blur border-b border-grey-300 flex items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          <div className="flex items-center gap-2 min-w-0">
+            <IconButton icon="menu" label="Open navigation" className="lg:hidden -ml-2" onClick={() => setDrawer(true)} />
+            <span className="text-sm text-grey-600 truncate">Super Admin control plane</span>
           </div>
-        </div>
-      </aside>
-
-      {/* Main Layout Area */}
-      <div className="pl-64">
-        {/* Fixed Header */}
-        <header className="fixed top-0 left-64 right-0 h-16 bg-surface-white border-b border-grey-300 z-40 flex items-center justify-between px-gutter shadow-[0_1px_8px_rgba(8,43,82,0.04)]">
-          <div className="flex items-center gap-space-md">
-            <div className="flex items-center gap-2">
-              <span className="font-headline-md text-ink-900 font-bold">Indi Rupee</span>
-              <span className="text-grey-600 text-xs px-2 py-0.5 rounded bg-grey-100 font-mono">v1.0.0</span>
-            </div>
-            <div className="h-5 w-px bg-grey-300" />
-            <div className="flex items-center gap-space-sm">
-              <span className="px-2.5 py-1 rounded bg-blue-100 text-info-text border border-blue-600/20 font-label-meta font-semibold uppercase tracking-wide">
-                T-ID: IND-SYND-4491
-              </span>
-              <span className="px-2.5 py-1 rounded bg-success-fill text-success-text border border-success-text/20 font-label-meta font-semibold uppercase flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-success-text animate-pulse" />
-                PROD-IN-SOUTH-1
-              </span>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-space-md">
-            {sessionActive && (
-              <div className="hidden lg:flex items-center px-space-md py-1.5 rounded bg-warning-fill border border-warning-text/30 gap-space-sm">
-                <span className="material-symbols-outlined text-warning-text text-[18px]">timer</span>
-                <span className="font-label-meta text-warning-text font-semibold uppercase tracking-wide">
-                  Support Session: {formatTimer(secondsLeft)}
-                </span>
-                <button
-                  onClick={() => setSessionActive(false)}
-                  className="font-label-meta text-navy-950 font-semibold underline hover:text-danger-text transition-colors ml-1 cursor-pointer"
-                >
-                  End
-                </button>
-              </div>
-            )}
-
-            <div className="flex items-center gap-space-sm">
-            </div>
-
-            <div className="h-5 w-px bg-grey-300" />
-            <div className="w-8 h-8 rounded-full bg-blue-700 flex items-center justify-center text-surface-white font-bold text-xs">
-              {initials}
-            </div>
-          </div>
+          <UserMenu admin={admin} />
         </header>
-
-        {/* Content Outlet */}
-        <main className="w-full pt-16 bg-grey-100 min-h-screen">
-          <Outlet />
-        </main>
+        <main id="main" className="pb-16 min-w-0"><Outlet /></main>
       </div>
     </div>
   );
