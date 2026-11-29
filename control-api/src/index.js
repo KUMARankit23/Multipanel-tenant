@@ -8,7 +8,6 @@ const authRoutes = require('./routes/auth');
 const companiesRoutes = require('./routes/companies');
 const dashboardRoutes = require('./routes/dashboard');
 const auditRoutes = require('./routes/audit');
-const employeesRoutes = require('./routes/employees');
 
 const app = express();
 
@@ -43,7 +42,6 @@ app.use('/api/auth', authLimiter, authRoutes);
 app.use('/api/companies', companiesRoutes);
 app.use('/api/dashboard', dashboardRoutes);
 app.use('/api/audit', auditRoutes);
-app.use('/api/employees', employeesRoutes);
 
 // Health check
 app.get('/health', (req, res) => {

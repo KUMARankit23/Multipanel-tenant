@@ -74,7 +74,6 @@ router.get('/', async (req, res) => {
       status: 'error',
       message: 'Internal server error',
       code: 'SERVER_ERROR',
-      error: err.message,
       timestamp: new Date().toISOString()
     });
   }

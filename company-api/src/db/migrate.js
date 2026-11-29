@@ -1,3 +1,10 @@
+// LEGACY SCRIPT - guarded. It predates the two-role model (employee / corporate_hr), contains hard-coded
+// development passwords and may delete or overwrite data. Use company-api/run-migrations.js for schema changes.
+// To run it anyway on a throw-away development database: ALLOW_LEGACY_SCRIPTS=1 node src/db/migrate.js
+if (process.env.ALLOW_LEGACY_SCRIPTS !== '1' || process.env.NODE_ENV === 'production') {
+  console.error('src/db/migrate.js is a legacy development script and was not run. See the comment at the top of the file.');
+  process.exit(1);
+}
 const pool = require('./pool');
 
 async function migrate() {
@@ -5,9 +12,16 @@ async function migrate() {
   try {
     await client.query('BEGIN');
 
+    // Drop old tables if they exist (with old schema) - FIRST
+    await client.query(`DROP TABLE IF EXISTS documents CASCADE`);
+    await client.query(`DROP TABLE IF EXISTS application_status_history CASCADE`);
+    await client.query(`DROP TABLE IF EXISTS applications CASCADE`);
+    await client.query(`DROP TABLE IF EXISTS customers CASCADE`);
+    await client.query(`DROP TABLE IF EXISTS users CASCADE`);
+
     // Staff users (Company Admin, Manager, Officer, Viewer)
     await client.query(`
-      CREATE TABLE IF NOT EXISTS users (
+      CREATE TABLE users (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         company_id VARCHAR(100) NOT NULL DEFAULT current_setting('app.company_id', true),
         email VARCHAR(255) NOT NULL UNIQUE,
@@ -23,24 +37,24 @@ async function migrate() {
 
     // Customers (loan applicants)
     await client.query(`
-      CREATE TABLE IF NOT EXISTS customers (
+      CREATE TABLE customers (
         id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
         company_id VARCHAR(100) NOT NULL,
+        employee_id VARCHAR(100),
         email VARCHAR(255) NOT NULL UNIQUE,
         password_hash VARCHAR(255) NOT NULL,
         full_name VARCHAR(255) NOT NULL,
         phone VARCHAR(30),
+        department VARCHAR(100),
+        designation VARCHAR(100),
+        monthly_salary DECIMAL(12,2),
         address TEXT,
+        pan_number VARCHAR(20),
         status VARCHAR(20) NOT NULL DEFAULT 'active',
         created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
         updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
-
-    // Drop old tables if they exist (with old schema)
-    await client.query(`DROP TABLE IF EXISTS application_status_history CASCADE`);
-    await client.query(`DROP TABLE IF EXISTS applications CASCADE`);
-    await client.query(`DROP TABLE IF EXISTS documents CASCADE`);
 
     // Loan applications
     await client.query(`
@@ -52,6 +66,8 @@ async function migrate() {
         loan_amount DECIMAL(15,2),
         loan_purpose VARCHAR(500),
         loan_tenure_months INT,
+        interest_rate DECIMAL(5,2) DEFAULT 10.5,
+        emi_amount DECIMAL(12,2),
         notes TEXT,
         decided_by UUID REFERENCES users(id),
         decided_at TIMESTAMPTZ,

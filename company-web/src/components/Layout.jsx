@@ -1,4 +1,5 @@
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
+import NotificationBell from './NotificationBell';
 
 export default function Layout() {
   const navigate = useNavigate();
@@ -11,25 +12,26 @@ export default function Layout() {
   } catch (e) {
     user = {};
   }
-  const isStaff = ['company_admin', 'manager', 'officer', 'viewer'].includes(user.role);
-  const isAdmin = user.role === 'company_admin';
+  const isStaff = user.role === 'corporate_hr';
+  const isAdmin = isStaff;
   const companyName = import.meta.env.VITE_COMPANY_NAME || 'Indi Rupee Loans';
   const initials = user.name?.split(' ').map((n) => n[0]).join('').toUpperCase().slice(0, 2) || 'US';
 
   const NAV = [
     { to: '/dashboard',    icon: 'dashboard',   label: 'Portal Dashboard', show: true },
+    { to: '/profile',      icon: 'person',      label: 'My Profile', show: !isStaff },
     { to: '/applications', icon: 'lan',         label: isStaff ? 'Underwriting Pipeline' : 'My Facility Requests', show: true },
     { to: '/employees',    icon: 'badge',       label: 'Employee Roster', show: isStaff },
+    { to: '/repayments',   icon: 'payments',    label: 'Repayments', show: isStaff },
     { to: '/reports',      icon: 'monitoring',  label: 'Portfolio Reports', show: isStaff },
+    { to: '/policy',       icon: 'rule',        label: 'Loan Policy', show: isStaff },
+    { to: '/users',        icon: 'manage_accounts', label: 'HR Accounts', show: isStaff },
     { to: '/audit',        icon: 'policy',      label: 'Tenant Audit Vault', show: isAdmin },
   ];
 
   const ROLE_CONFIG = {
-    company_admin: { label: 'Company Admin', bg: 'bg-blue-100', text: 'text-blue-700' },
-    manager:       { label: 'Credit Manager', bg: 'bg-navy-900', text: 'text-surface-white' },
-    officer:       { label: 'Loan Underwriter', bg: 'bg-warning-fill', text: 'text-warning-text' },
-    viewer:        { label: 'Audit Viewer', bg: 'bg-grey-100', text: 'text-grey-600' },
-    customer:      { label: 'Corporate Borrower', bg: 'bg-success-fill', text: 'text-success-text' },
+    corporate_hr: { label: 'Corporate HR', bg: 'bg-blue-100', text: 'text-blue-700' },
+    employee:     { label: 'Employee', bg: 'bg-success-fill', text: 'text-success-text' },
   };
 
   const currentRole = ROLE_CONFIG[user.role] || { label: user.role || 'Staff', bg: 'bg-grey-100', text: 'text-ink-900' };
@@ -158,19 +160,7 @@ export default function Layout() {
 
           <div className="flex items-center gap-space-md">
             <div className="flex items-center gap-space-sm">
-              <button
-                className="w-9 h-9 rounded border border-grey-300 flex items-center justify-center text-ink-700 hover:bg-grey-100 hover:text-ink-900 transition-colors cursor-pointer"
-                title="Notifications"
-              >
-                <span className="material-symbols-outlined text-[20px]">notifications</span>
-              </button>
-              <button
-                className="w-9 h-9 rounded border border-grey-300 flex items-center justify-center text-ink-700 hover:bg-grey-100 hover:text-ink-900 transition-colors cursor-pointer"
-                title="Documentation"
-                onClick={() => window.open('https://stitch.withgoogle.com', '_blank')}
-              >
-                <span className="material-symbols-outlined text-[20px]">help_outline</span>
-              </button>
+              {!isStaff && <NotificationBell />}
             </div>
 
             <div className="h-5 w-px bg-grey-300" />

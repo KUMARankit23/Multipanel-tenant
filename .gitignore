@@ -49,3 +49,10 @@ uploads/
 # Temporary
 tmp/
 temp/
+
+# Per-company API env files hold DB passwords and JWT secrets
+.env.company*
+!.env.company.example
+
+# Local database dumps
+db-backups/

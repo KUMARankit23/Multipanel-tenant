@@ -4,12 +4,17 @@ import api from '../api';
 import StatusBadge from '../components/ui/StatusBadge';
 
 const STATUS_TABS = [
-  { id: '', label: 'All Facilities' },
-  { id: 'under_review', label: 'Underwriting' },
-  { id: 'submitted', label: 'Intake Queue' },
-  { id: 'approved', label: 'Sanctioned' },
-  { id: 'more_information_required', label: 'Info Pending' },
-  { id: 'rejected', label: 'Declined' },
+  { id: '', label: 'All' },
+  { id: 'submitted', label: 'Submitted' },
+  { id: 'under_review', label: 'In review' },
+  { id: 'more_information_required', label: 'Info needed' },
+  { id: 'approved', label: 'Offer made' },
+  { id: 'disbursement_pending', label: 'To disburse' },
+  { id: 'disbursed', label: 'Active loans' },
+  { id: 'completed', label: 'Repaid' },
+  { id: 'rejected', label: 'Rejected' },
+  { id: 'withdrawn', label: 'Withdrawn' },
+  { id: 'cancelled', label: 'Cancelled' },
 ];
 
 export default function Applications() {
@@ -18,14 +23,17 @@ export default function Applications() {
   const [loading, setLoading] = useState(true);
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [query, setQuery] = useState('');
   const user = JSON.parse(localStorage.getItem('user') || '{}');
-  const isStaff = ['company_admin', 'manager', 'officer', 'viewer'].includes(user.role);
+  const isStaff = user.role === 'corporate_hr';
   const limit = 15;
 
   function load() {
     setLoading(true);
     const params = new URLSearchParams({ page, limit });
     if (status) params.append('status', status);
+    if (query) params.append('search', query);
 
     api.get(`/api/applications?${params}`)
       .then((r) => {
@@ -38,7 +46,7 @@ export default function Applications() {
 
   useEffect(() => {
     load();
-  }, [status, page]);
+  }, [status, page, query]);
 
   return (
     <div className="flex flex-col w-full">
@@ -97,6 +105,16 @@ export default function Applications() {
             ))}
           </div>
 
+          {isStaff && (
+            <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); setPage(1); setQuery(search.trim()); }}>
+              <input aria-label="Search applications" value={search} onChange={(e) => setSearch(e.target.value)}
+                placeholder="Reference, name, email or employee ID"
+                className="px-3 py-1.5 bg-grey-100 border border-grey-300 rounded-lg text-xs w-64 max-w-full" />
+              <button className="px-3 py-1.5 bg-blue-700 text-surface-white rounded-lg text-xs font-semibold">Search</button>
+              {query && <button type="button" className="text-xs text-grey-600 underline" onClick={() => { setSearch(''); setQuery(''); setPage(1); }}>Clear</button>}
+            </form>
+          )}
+
           <div className="flex items-center gap-2 text-xs text-grey-600 font-label-meta uppercase tracking-wider self-end sm:self-auto">
             <span>Showing {apps.length} of {total}</span>
           </div>
@@ -116,6 +134,7 @@ export default function Applications() {
                   <thead>
                     <tr className="bg-grey-100 text-ink-700 font-label-meta text-[11px] uppercase tracking-wider border-b border-grey-300">
                       {isStaff && <th className="py-3 px-6">Borrower / Applicant</th>}
+                      <th className="py-3 px-4">Reference</th>
                       <th className="py-3 px-4">Facility Purpose</th>
                       <th className="py-3 px-4 text-right">Principal Amount</th>
                       <th className="py-3 px-4 text-center">Tenor</th>
@@ -148,6 +167,8 @@ export default function Applications() {
                               </div>
                             </td>
                           )}
+
+                          <td className="py-3.5 px-4 font-mono text-[11px] text-grey-600 whitespace-nowrap">{a.reference}</td>
 
                           <td className="py-3.5 px-4 font-body-dense text-ink-900 font-medium">
                             {a.loan_purpose || 'Working Capital Term'}

@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./components/AnimationStyles.css";
 
 @theme {
   --color-navy-950: #082B52;

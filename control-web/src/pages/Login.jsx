@@ -29,10 +29,6 @@ export default function Login() {
     }
   }
 
-  const handleFillDemo = () => {
-    setForm({ email: 'admin@platform.com', password: 'Admin@123456' });
-  };
-
   return (
     <div className="min-h-screen flex bg-navy-950 font-body-default text-ink-900">
       {/* Left Institutional Branding Panel */}
@@ -172,13 +168,18 @@ export default function Login() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full bg-blue-700 hover:bg-navy-900 text-surface-white font-label-field text-xs font-semibold uppercase tracking-wider py-2.5 rounded-lg transition-all shadow-sm active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full bg-blue-700 hover:bg-navy-900 text-surface-white font-label-field text-xs font-semibold uppercase tracking-wider py-2.5 rounded-lg transition-all shadow-sm active:scale-95 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer relative overflow-hidden"
             >
               {loading ? (
-                <>
-                  <div className="w-4 h-4 border-2 border-surface-white border-t-transparent rounded-full animate-spin" />
-                  <span>Verifying Credentials...</span>
-                </>
+                <div className="flex items-center justify-center gap-3">
+                  {/* Animated Dribble-style loader */}
+                  <div className="flex gap-1">
+                    <div className="w-2 h-2 bg-surface-white rounded-full animate-bounce" style={{animationDelay: '0s'}} />
+                    <div className="w-2 h-2 bg-surface-white rounded-full animate-bounce" style={{animationDelay: '0.15s'}} />
+                    <div className="w-2 h-2 bg-surface-white rounded-full animate-bounce" style={{animationDelay: '0.3s'}} />
+                  </div>
+                  <span>Verifying</span>
+                </div>
               ) : (
                 <>
                   <span>Sign In to Control Plane</span>
@@ -188,45 +189,20 @@ export default function Login() {
             </button>
           </form>
 
-          {/* Demo Helper Strip */}
-          <div className="mt-6 p-3.5 bg-grey-100 rounded-xl border border-grey-300/80">
-            <div className="flex items-center justify-between mb-2">
-              <span className="font-label-meta text-grey-600 text-[10px] uppercase font-bold flex items-center gap-1">
-                <span className="material-symbols-outlined text-[14px]">vpn_key</span>
-                Development Credentials
-              </span>
-              <button
-                type="button"
-                onClick={handleFillDemo}
-                className="font-label-meta text-blue-700 hover:underline uppercase text-[10px] cursor-pointer font-bold"
-              >
-                Auto-Fill
-              </button>
-            </div>
-            <div className="space-y-1 font-mono text-[11px]">
-              <div className="flex justify-between items-center">
-                <span className="text-grey-600 font-sans text-xs">Email:</span>
-                <span className="text-blue-700 font-bold">admin@platform.com</span>
-              </div>
-              <div className="flex justify-between items-center">
-                <span className="text-grey-600 font-sans text-xs">Password:</span>
-                <span className="text-ink-900">Admin@123456</span>
-              </div>
-            </div>
-          </div>
-
           {/* Portal Switcher */}
+          {import.meta.env.VITE_COMPANY_PORTAL_URL && (
           <div className="mt-4 p-3 bg-blue-100 text-info-text rounded-lg border border-blue-600/20 text-xs">
             <p>
               Are you a company underwriter or borrower?{' '}
               <a
-                href="http://localhost:3001"
+                href={import.meta.env.VITE_COMPANY_PORTAL_URL}
                 className="font-semibold underline text-blue-700 hover:text-navy-950 inline-flex items-center gap-0.5 ml-1"
               >
                 Open Corporate Portal <span className="material-symbols-outlined text-[14px]">open_in_new</span>
               </a>
             </p>
           </div>
+          )}
         </div>
       </div>
     </div>

@@ -1,3 +1,10 @@
+// LEGACY SCRIPT - guarded. It predates the two-role model (employee / corporate_hr), contains hard-coded
+// development passwords and may delete or overwrite data. Use company-api/run-migrations.js for schema changes.
+// To run it anyway on a throw-away development database: ALLOW_LEGACY_SCRIPTS=1 node src/db/clean-reseed.js
+if (process.env.ALLOW_LEGACY_SCRIPTS !== '1' || process.env.NODE_ENV === 'production') {
+  console.error('src/db/clean-reseed.js is a legacy development script and was not run. See the comment at the top of the file.');
+  process.exit(1);
+}
 /**
  * Wipes all existing staff, customers and applications for a company, then
  * re-seeds with realistic data reflecting the business model:
