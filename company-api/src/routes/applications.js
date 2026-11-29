@@ -154,6 +154,34 @@ async function loanSummary(db, appId) {
     outstanding_total: n('outstanding_total'), paid_total: n('paid_total'), next_due_date: s.next_due_date };
 }
 
+const LIST_STATUSES = new Set(['draft', 'submitted', 'under_review', 'more_information_required', 'approved',
+  'disbursement_pending', 'disbursed', 'completed', 'rejected', 'withdrawn', 'cancelled']);
+// Whitelisted ORDER BY clauses (?sort=). "oldest" works a review queue first-in, first-out.
+const LIST_SORTS = {
+  newest: 'a.created_at DESC',
+  oldest: 'COALESCE(a.submitted_at, a.created_at) ASC',
+  updated: 'a.updated_at DESC',
+  amount_desc: 'a.loan_amount DESC NULLS LAST, a.created_at DESC',
+  amount_asc: 'a.loan_amount ASC NULLS LAST, a.created_at DESC',
+};
+
+// GET /api/applications/counts — number of applications per status, for tab badges.
+// Same visibility as the list: an employee sees only their own, HR never sees drafts.
+router.get('/counts', async (req, res) => {
+  try {
+    const own = req.user.role === ROLES.EMPLOYEE;
+    const r = await pool.query(
+      `SELECT status::text AS status, COUNT(*)::int AS n FROM applications
+        WHERE company_id = $1 ${own ? 'AND customer_id = $2' : "AND status <> 'draft'"}
+        GROUP BY status`, own ? [COMPANY_ID, req.user.id] : [COMPANY_ID]);
+    const counts = Object.fromEntries(r.rows.map((x) => [x.status, x.n]));
+    counts.all = r.rows.reduce((sum, x) => sum + x.n, 0);
+    res.json(counts);
+  } catch (err) {
+    serverError(res, err, 'application counts');
+  }
+});
+
 // GET /api/applications — HR sees submitted-and-later applications of this company,
 // an employee sees only their own (including drafts).
 router.get('/', async (req, res) => {
@@ -168,9 +196,11 @@ router.get('/', async (req, res) => {
     } else {
       conditions.push(`a.status <> 'draft'`);
     }
+    // ?status=submitted or ?status=submitted,under_review (unknown values match nothing)
     if (typeof req.query.status === 'string' && req.query.status) {
-      params.push(req.query.status);
-      conditions.push(`a.status = $${params.length}`);
+      const wanted = req.query.status.split(',').map((x) => x.trim()).filter((x) => LIST_STATUSES.has(x));
+      params.push(wanted.length ? wanted : ['__none__']);
+      conditions.push(`a.status::text = ANY($${params.length}::text[])`);
     }
     if (typeof req.query.search === 'string' && req.query.search.trim()) {
       params.push(`%${req.query.search.trim().replace(/[\\%_]/g, '\\$&')}%`);
@@ -187,7 +217,7 @@ router.get('/', async (req, res) => {
          FROM applications a
          LEFT JOIN customers c ON a.customer_id = c.id
         WHERE ${where}
-        ORDER BY a.created_at DESC
+        ORDER BY ${LIST_SORTS[req.query.sort] || LIST_SORTS.newest}
         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, limit, offset]
     );

@@ -115,6 +115,31 @@ router.get('/me', requireSuperAdmin, async (req, res) => {
   }
 });
 
+// POST /api/auth/change-password — the signed-in Super Admin changes their own password.
+// Same rule as the create-super-admin CLI: 12-72 characters. Wrong current password -> 400 (not 401),
+// so the client does not mistake it for an expired session.
+router.post('/change-password', requireSuperAdmin, async (req, res) => {
+  const reply = (status, code, message) => res.status(status).json({ status: 'error', message, code, timestamp: new Date().toISOString() });
+  const { current_password: current, new_password: next } = req.body || {};
+  if (typeof current !== 'string' || !current) return reply(400, 'VALIDATION_ERROR', 'Current password is required');
+  if (typeof next !== 'string' || next.length < 12 || next.length > 72) return reply(400, 'VALIDATION_ERROR', 'New password must be 12-72 characters');
+  if (!/[A-Za-z]/.test(next) || !/\d/.test(next)) return reply(400, 'VALIDATION_ERROR', 'New password must contain at least one letter and one number');
+  if (next === current) return reply(400, 'VALIDATION_ERROR', 'Choose a password different from the current one');
+  try {
+    const row = (await pool.query('SELECT id, password_hash FROM super_admins WHERE id = $1', [req.admin.id])).rows[0];
+    if (!row || !(await bcrypt.compare(current, row.password_hash))) {
+      await pool.query('INSERT INTO control_audit_log (admin_id, action, ip_address) VALUES ($1, $2, $3)', [req.admin.id, 'SUPER_ADMIN_PASSWORD_CHANGE_FAILED', req.ip]);
+      return reply(400, 'WRONG_PASSWORD', 'Current password is incorrect');
+    }
+    await pool.query('UPDATE super_admins SET password_hash = $1, updated_at = NOW() WHERE id = $2', [await bcrypt.hash(next, 12), row.id]);
+    await pool.query('INSERT INTO control_audit_log (admin_id, action, ip_address) VALUES ($1, $2, $3)', [row.id, 'SUPER_ADMIN_PASSWORD_CHANGED', req.ip]);
+    res.json({ status: 'success', message: 'Password changed', timestamp: new Date().toISOString() });
+  } catch (err) {
+    console.error('Change password error:', err);
+    reply(500, 'SERVER_ERROR', 'Internal server error');
+  }
+});
+
 // POST /api/auth/seed — create first Super Admin (run once, disable in production)
 router.post('/seed', async (req, res) => {
   const { email, password, full_name, seed_key } = req.body;

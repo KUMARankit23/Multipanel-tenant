@@ -268,7 +268,7 @@ router.get('/:id', async (req, res) => {
     if (!emp.rows[0]) return fail(res, 404, 'NOT_FOUND', 'Employee not found');
 
     const apps = await pool.query(
-      `SELECT id, status, loan_amount, loan_purpose, loan_type, interest_rate,
+      `SELECT id, reference, status, loan_amount, approved_amount, loan_purpose, loan_type, interest_rate,
               emi_amount, loan_tenure_months, created_at, decided_at
          FROM applications WHERE customer_id = $1 AND company_id = $2 AND status <> 'draft' ORDER BY created_at DESC`,
       [req.params.id, COMPANY_ID]);
