@@ -1,41 +1,94 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useParams, Link } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import api from '../api';
+import { Alert, Badge, Button, Card, Icon, Page, PageLoading, TextArea, TextField, useConfirm, useToast } from '../components/ui';
+import { DOC_LABELS, apiError, date, inr } from '../lib/format';
 
-const STEPS = ['Personal', 'Employment', 'Loan', 'Financial', 'Documents', 'Declaration', 'Review'];
-const REQUIRED_DOCS = [
-  { type: 'salary_slip', label: 'Latest salary slip', required: true },
-  { type: 'identity_proof', label: 'Identity proof', required: true },
-  { type: 'bank_statement', label: 'Bank statement', required: false },
-  { type: 'employment_letter', label: 'Employment letter', required: false },
+const STEPS = [
+  { title: 'Personal details', icon: 'person' },
+  { title: 'Employment', icon: 'badge' },
+  { title: 'Loan request', icon: 'request_quote' },
+  { title: 'Finances', icon: 'account_balance_wallet' },
+  { title: 'Documents', icon: 'upload_file' },
+  { title: 'Declaration', icon: 'verified_user' },
+  { title: 'Review & submit', icon: 'fact_check' },
 ];
+const DOCS = [
+  { type: 'salary_slip', label: 'Latest salary slip', required: true, hint: 'Your most recent monthly payslip' },
+  { type: 'identity_proof', label: 'Identity proof', required: true, hint: 'PAN card, Aadhaar, passport or driving licence' },
+  { type: 'bank_statement', label: 'Bank statement', required: false, hint: 'Last 3 months, if available' },
+  { type: 'employment_letter', label: 'Employment letter', required: false, hint: 'Offer or confirmation letter, if available' },
+];
+const MAX_MB = 5;
 const DECLARATION =
   'I declare that the information and documents I have provided are true and complete. I authorise my employer and the lender ' +
   'to verify them and to use them to assess my loan request. I understand that giving false information may lead to rejection ' +
-  'of my application and other action under my employer\'s policies.';
-const inr = (n) => (n === null || n === undefined || n === '' ? '—' : `₹${Number(n).toLocaleString('en-IN')}`);
-const PAN_RE = /^[A-Za-z]{5}[0-9]{4}[A-Za-z]$/;
+  "of my application and other action under my employer's policies.";
+const PAN_RE = /^[A-Z]{5}[0-9]{4}[A-Z]$/;
 
-function Field({ label, error, hint, children }) {
+function previewEmi(P, months, rate = 12) {
+  const n = Number(months); const r = rate / 1200; const p = Number(P);
+  if (!(p > 0) || !(n > 0)) return null;
+  return (p * r * (1 + r) ** n) / ((1 + r) ** n - 1);
+}
+
+function DocSlot({ doc, files, progress, error, onPick, onRemove, disabled }) {
+  const input = useRef(null);
+  const [drag, setDrag] = useState(false);
+  const uploading = progress !== undefined;
+  const has = files.length > 0;
   return (
-    <label className="block text-xs font-semibold text-ink-900">
-      {label}
-      <div className="mt-1 font-normal">{children}</div>
-      {hint && !error && <span className="block text-[11px] text-grey-600 mt-1 font-normal">{hint}</span>}
-      {error && <span role="alert" className="block text-[11px] text-danger-text mt-1 font-normal">{error}</span>}
-    </label>
+    <div className={`rounded-xl border-2 border-dashed transition-colors ${drag ? 'border-blue-600 bg-blue-50' : error ? 'border-danger-text/50' : has ? 'border-success-text/40 bg-success-fill/30' : 'border-grey-300'}`}
+      onDragOver={(e) => { e.preventDefault(); setDrag(true); }} onDragLeave={() => setDrag(false)}
+      onDrop={(e) => { e.preventDefault(); setDrag(false); const f = e.dataTransfer.files?.[0]; if (f && !disabled) onPick(f); }}>
+      <div className="p-4 flex flex-col sm:flex-row sm:items-center gap-3">
+        <span className={`w-10 h-10 rounded-lg flex items-center justify-center shrink-0 ${has ? 'bg-success-fill text-success-text' : 'bg-grey-100 text-grey-600'}`}>
+          <Icon name={has ? 'task' : 'upload_file'} className="text-[22px]" />
+        </span>
+        <div className="flex-1 min-w-0">
+          <div className="text-sm font-semibold text-ink-900 flex items-center gap-2">{doc.label}{doc.required ? <Badge tone="neutral">Required</Badge> : <Badge tone="neutral">Optional</Badge>}</div>
+          <div className="text-xs text-grey-600 mt-0.5">{doc.hint}</div>
+        </div>
+        <input ref={input} type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" className="hidden" aria-label={`Choose file for ${doc.label}`}
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) onPick(f); e.target.value = ''; }} />
+        <Button variant={has ? 'secondary' : 'outline'} size="sm" icon="attach_file" disabled={uploading || disabled} onClick={() => input.current?.click()}>
+          {has ? 'Add another' : 'Choose file'}
+        </Button>
+      </div>
+      {uploading && (
+        <div className="px-4 pb-4" role="progressbar" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100} aria-label={`Uploading ${doc.label}`}>
+          <div className="h-1.5 bg-grey-200 rounded-full overflow-hidden"><div className="h-full bg-blue-600 transition-all" style={{ width: `${progress}%` }} /></div>
+          <div className="text-xs text-grey-600 mt-1">Uploading… {progress}%</div>
+        </div>
+      )}
+      {error && <div role="alert" className="px-4 pb-3 text-xs text-danger-text flex items-center gap-1"><Icon name="error" className="text-[14px]" />{error}</div>}
+      {has && (
+        <ul className="border-t border-grey-200 divide-y divide-grey-200">
+          {files.map((f) => (
+            <li key={f.id} className="flex items-center gap-3 px-4 py-2.5 text-sm">
+              <Icon name={/pdf/i.test(f.mime_type || f.original_name) ? 'picture_as_pdf' : 'image'} className="text-[18px] text-grey-600" />
+              <span className="flex-1 min-w-0 truncate">{f.original_name}</span>
+              {f.size_bytes && <span className="text-xs text-grey-500">{Math.max(1, Math.round(f.size_bytes / 1024))} KB</span>}
+              <button type="button" onClick={() => onRemove(f)} className="text-xs font-medium text-danger-text hover:underline cursor-pointer">Remove</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
-const inputCls = (err) =>
-  `w-full px-3 py-2 bg-surface-white border rounded-lg text-sm ${err ? 'border-danger-text' : 'border-grey-300'} focus:outline-none focus:border-blue-600 disabled:bg-grey-100 disabled:text-grey-600`;
 
 export default function ApplicationWizard() {
   const { id: routeId } = useParams();
   const navigate = useNavigate();
+  const confirm = useConfirm();
+  const toast = useToast();
   const [loading, setLoading] = useState(true);
   const [step, setStep] = useState(1);
+  const [maxStep, setMaxStep] = useState(1);
   const [appId, setAppId] = useState(routeId || null);
   const [reference, setReference] = useState(null);
+  const [status, setStatus] = useState('draft');
   const [profile, setProfile] = useState(null);
   const [personal, setPersonal] = useState({ phone: '', address: '', date_of_birth: '', pan_number: '' });
   const [loan, setLoan] = useState({ loan_amount: '', loan_purpose: '', loan_tenure_months: '' });
@@ -45,11 +98,10 @@ export default function ApplicationWizard() {
   const [errors, setErrors] = useState({});
   const [banner, setBanner] = useState('');
   const [busy, setBusy] = useState(false);
-  const [progress, setProgress] = useState({}); // doc type -> percent while uploading
-  const [done, setDone] = useState(null); // { reference } after submit
+  const [progress, setProgress] = useState({});
+  const [done, setDone] = useState(null);
   const [problems, setProblems] = useState([]);
-  const [elig, setElig] = useState(null); // the employer's loan policy as it applies to this employee
-  const fileRefs = useRef({});
+  const [elig, setElig] = useState(null);
 
   // ---------- load profile (+ draft when resuming) ----------
   useEffect(() => {
@@ -64,7 +116,7 @@ export default function ApplicationWizard() {
         if (routeId) {
           const a = (await api.get(`/api/applications/${routeId}`)).data;
           if (!['draft', 'more_information_required'].includes(a.status)) { navigate(`/applications/${routeId}`, { replace: true }); return; }
-          setReference(a.reference);
+          setReference(a.reference); setStatus(a.status);
           setLoan({ loan_amount: a.loan_amount ?? '', loan_purpose: a.loan_purpose ?? '', loan_tenure_months: a.loan_tenure_months ?? '' });
           setFin({ monthly_income_declared: a.monthly_income_declared ?? '', existing_monthly_obligations: a.existing_monthly_obligations ?? '' });
           setAccepted(!!a.declaration_accepted_at);
@@ -73,18 +125,19 @@ export default function ApplicationWizard() {
           if (!profileComplete) start = 1;
           else if (!a.loan_amount || !a.loan_purpose || !a.loan_tenure_months) start = 3;
           else if (a.monthly_income_declared === null) start = 4;
-          else if (!REQUIRED_DOCS.filter((d) => d.required).every((d) => have.has(d.type))) start = 5;
+          else if (!DOCS.filter((d) => d.required).every((d) => have.has(d.type))) start = 5;
           else if (!a.declaration_accepted_at) start = 6;
           else start = 7;
-        }
-        setStep(start);
+        } else if (profileComplete) start = 2;
+        setStep(start); setMaxStep(start);
       } catch (err) {
-        setBanner(err.response?.data?.error || 'Could not load the application');
+        setBanner(apiError(err, 'Could not load the application'));
       } finally { setLoading(false); }
     })();
-  }, [routeId]);
+  }, [routeId, navigate]);
 
   const clearErrors = () => { setErrors({}); setBanner(''); setProblems([]); };
+  const goTo = (n) => { clearErrors(); setStep(n); setMaxStep((m) => Math.max(m, n)); window.scrollTo({ top: 0, behavior: 'smooth' }); };
 
   // ---------- step savers: each returns true when the step can be left ----------
   async function savePersonal() {
@@ -92,40 +145,44 @@ export default function ApplicationWizard() {
     if (!/^\+?[0-9][0-9 ()-]{5,19}$/.test(personal.phone.trim())) e.phone = 'Enter a valid phone number';
     if (personal.address.trim().length < 5) e.address = 'Enter your full address';
     if (!personal.date_of_birth) e.date_of_birth = 'Enter your date of birth';
-    if (!PAN_RE.test(personal.pan_number.trim())) e.pan_number = 'PAN looks like ABCDE1234F';
+    else {
+      const age = (Date.now() - new Date(personal.date_of_birth).getTime()) / 31557600000;
+      if (age < 18 || age > 100) e.date_of_birth = 'Check your date of birth';
+    }
+    if (!PAN_RE.test(personal.pan_number.trim())) e.pan_number = 'PAN has 10 characters, like ABCDE1234F';
     if (Object.keys(e).length) { setErrors(e); return false; }
-    const { data } = await api.patch('/api/profile', personal);
+    const { data } = await api.patch('/api/profile', { ...personal, phone: personal.phone.trim(), address: personal.address.trim(), pan_number: personal.pan_number.trim() });
     setProfile(data);
     return true;
   }
 
   async function saveLoan() {
     const e = {};
-    if (!(Number(loan.loan_amount) > 0)) e.loan_amount = 'Enter the amount you need';
-    if (loan.loan_purpose.trim().length < 3) e.loan_purpose = 'Describe the purpose (at least 3 characters)';
+    const amt = Number(loan.loan_amount);
     const t = Number(loan.loan_tenure_months);
-    if (!Number.isInteger(t) || t < 1 || t > 600) e.loan_tenure_months = 'Enter a tenure in months (1-600)';
+    if (!(amt > 0)) e.loan_amount = 'Enter the amount you need';
+    if (String(loan.loan_purpose).trim().length < 3) e.loan_purpose = 'Describe the purpose (at least 3 characters)';
+    if (!Number.isInteger(t) || t < 1 || t > 600) e.loan_tenure_months = 'Enter a whole number of months (1–600)';
     if (elig?.configured) {
-      const amt = Number(loan.loan_amount);
       if (elig.min_amount != null && amt < Number(elig.min_amount)) e.loan_amount = e.loan_amount || `The minimum is ${inr(elig.min_amount)}`;
       if (elig.max_eligible_amount != null && amt > Number(elig.max_eligible_amount)) e.loan_amount = e.loan_amount || `You can request up to ${inr(elig.max_eligible_amount)}`;
       if (elig.max_tenure_months != null && t > Number(elig.max_tenure_months)) e.loan_tenure_months = e.loan_tenure_months || `The maximum tenure is ${elig.max_tenure_months} months`;
     }
     if (Object.keys(e).length) { setErrors(e); return false; }
-    const body = { loan_amount: Number(loan.loan_amount), loan_purpose: loan.loan_purpose.trim(), loan_tenure_months: t };
+    const body = { loan_amount: amt, loan_purpose: String(loan.loan_purpose).trim(), loan_tenure_months: t };
     if (appId) {
       await api.put(`/api/applications/${appId}`, body);
     } else {
       const { data } = await api.post('/api/applications', body);
       setAppId(data.id); setReference(data.reference);
-      navigate(`/applications/${data.id}/edit`, { replace: true }); // so a refresh resumes this draft
+      navigate(`/applications/${data.id}/edit`, { replace: true }); // a refresh resumes this draft
     }
     return true;
   }
 
   async function saveFinancial() {
     const e = {};
-    if (fin.monthly_income_declared === '' || Number(fin.monthly_income_declared) < 0) e.monthly_income_declared = 'Enter your monthly income';
+    if (fin.monthly_income_declared === '' || !(Number(fin.monthly_income_declared) > 0)) e.monthly_income_declared = 'Enter your monthly take-home income';
     if (fin.existing_monthly_obligations !== '' && Number(fin.existing_monthly_obligations) < 0) e.existing_monthly_obligations = 'Cannot be negative';
     if (Object.keys(e).length) { setErrors(e); return false; }
     await api.put(`/api/applications/${appId}`, {
@@ -138,13 +195,13 @@ export default function ApplicationWizard() {
   function checkDocuments() {
     const have = new Set(docs.map((d) => d.document_type));
     const e = {};
-    REQUIRED_DOCS.filter((d) => d.required && !have.has(d.type)).forEach((d) => { e[`doc_${d.type}`] = `${d.label} is required`; });
+    DOCS.filter((d) => d.required && !have.has(d.type)).forEach((d) => { e[`doc_${d.type}`] = `${d.label} is required`; });
     if (Object.keys(e).length) { setErrors(e); return false; }
     return true;
   }
 
   async function saveDeclaration() {
-    if (!accepted) { setErrors({ declaration: 'You must accept the declaration to continue' }); return false; }
+    if (!accepted) { setErrors({ declaration: 'Please accept the declaration to continue' }); return false; }
     await api.put(`/api/applications/${appId}`, { accept_declaration: true });
     return true;
   }
@@ -153,61 +210,56 @@ export default function ApplicationWizard() {
 
   async function next() {
     clearErrors(); setBusy(true);
-    try {
-      if (await SAVERS[step]()) setStep((s) => s + 1);
-    } catch (err) {
-      setBanner(err.response?.data?.error || 'Could not save. Your entries are kept; please try again.');
-    } finally { setBusy(false); }
+    try { if (await SAVERS[step]()) goTo(step + 1); }
+    catch (err) { setBanner(apiError(err, 'Could not save. Your entries are kept; please try again.')); }
+    finally { setBusy(false); }
   }
 
-  async function saveDraftAndExit() {
+  async function saveAndExit() {
     clearErrors(); setBusy(true);
     try {
-      if (step === 1) await savePersonal();
-      else if (step === 3 && !appId) { if (!(await saveLoan())) { setBusy(false); return; } }
-      else if (step === 3) await saveLoan();
-      else if (step === 4 && appId) await saveFinancial();
+      if (step === 1) { if (!(await savePersonal())) return; }
+      else if (step === 3) { if (!(await saveLoan())) return; }
+      else if (step === 4 && appId) { if (!(await saveFinancial())) return; }
+      toast.success(appId ? 'Draft saved. You can continue it any time from My applications.' : 'Your details are saved.');
       navigate('/applications');
     } catch (err) {
-      setBanner(err.response?.data?.error || 'Could not save the draft');
+      setBanner(apiError(err, 'Could not save the draft'));
     } finally { setBusy(false); }
   }
 
   // ---------- documents ----------
-  async function upload(type) {
-    const input = fileRefs.current[type];
-    const file = input?.files?.[0];
-    if (!file) return;
-    if (file.size > 5 * 1024 * 1024) { setErrors((e) => ({ ...e, [`doc_${type}`]: 'File is larger than 5 MB' })); return; }
+  async function upload(type, file) {
+    const key = `doc_${type}`;
+    if (file.size > MAX_MB * 1024 * 1024) { setErrors((e) => ({ ...e, [key]: `This file is larger than ${MAX_MB} MB` })); return; }
+    if (!/\.(pdf|jpe?g|png)$/i.test(file.name)) { setErrors((e) => ({ ...e, [key]: 'Upload a PDF, JPG or PNG file' })); return; }
     const fd = new FormData();
     fd.append('document_type', type);
     fd.append('file', file);
-    setErrors((e) => ({ ...e, [`doc_${type}`]: undefined }));
+    setErrors((e) => ({ ...e, [key]: undefined }));
     setProgress((p) => ({ ...p, [type]: 0 }));
     try {
       const { data } = await api.post(`/api/documents/${appId}`, fd, {
-        headers: { 'Content-Type': 'multipart/form-data' },
         onUploadProgress: (ev) => setProgress((p) => ({ ...p, [type]: Math.round((ev.loaded / (ev.total || file.size)) * 100) })),
       });
       setDocs((d) => [...d, data]);
-      input.value = '';
     } catch (err) {
-      setErrors((e) => ({ ...e, [`doc_${type}`]: err.response?.data?.error || 'Upload failed' }));
+      setErrors((e) => ({ ...e, [key]: apiError(err, 'Upload failed') }));
     } finally {
       setProgress((p) => { const { [type]: _gone, ...rest } = p; return rest; });
     }
   }
 
   async function removeDoc(doc) {
-    if (!window.confirm(`Remove ${doc.original_name}?`)) return;
-    try {
-      await api.delete(`/api/documents/${appId}/${doc.id}`);
-      setDocs((d) => d.filter((x) => x.id !== doc.id));
-    } catch (err) { setBanner(err.response?.data?.error || 'Could not remove the document'); }
+    if (!(await confirm({ title: 'Remove this document?', body: doc.original_name, confirmLabel: 'Remove', tone: 'danger' }))) return;
+    try { await api.delete(`/api/documents/${appId}/${doc.id}`); setDocs((d) => d.filter((x) => x.id !== doc.id)); }
+    catch (err) { toast.error(apiError(err, 'Could not remove the document')); }
   }
 
   // ---------- submit ----------
   async function submit() {
+    if (!(await confirm({ title: status === 'draft' ? 'Submit your application?' : 'Resubmit your application?', confirmLabel: 'Submit application', tone: 'success',
+      body: 'Your HR team will review it. You will not be able to edit it unless they ask for more information.' }))) return;
     clearErrors(); setBusy(true);
     try {
       const { data } = await api.post(`/api/applications/${appId}/submit`);
@@ -215,235 +267,223 @@ export default function ApplicationWizard() {
     } catch (err) {
       const d = err.response?.data;
       if (d?.code === 'INCOMPLETE') setProblems(d.problems || []);
-      else setBanner(d?.error || 'Submission failed. Your application is saved as a draft.');
+      else setBanner(apiError(err, 'Submission failed. Your application is saved as a draft.'));
     } finally { setBusy(false); }
   }
 
   const problemStep = (field) =>
     ['phone', 'address', 'date_of_birth', 'pan_number'].includes(field) ? 1
-    : ['loan_amount', 'loan_purpose', 'loan_tenure_months'].includes(field) ? 3
-    : field === 'monthly_income_declared' ? 4 : field.startsWith('documents') ? 5 : 6;
+      : field === 'employment_verified' ? 2
+        : ['loan_amount', 'loan_purpose', 'loan_tenure_months'].includes(field) ? 3
+          : field === 'monthly_income_declared' ? 4 : String(field).startsWith('document') ? 5 : 6;
 
-  if (loading) return <div className="flex items-center justify-center py-32"><div className="w-8 h-8 border-3 border-blue-700 border-t-transparent rounded-full animate-spin" /></div>;
+  if (loading) return <PageLoading label="Loading your application" />;
 
   if (done) {
     return (
-      <div className="max-w-xl mx-auto px-6 py-16 text-center">
-        <span className="material-symbols-outlined text-success-text text-[56px]">check_circle</span>
-        <h1 className="font-headline-md text-ink-900 mt-2">Application submitted</h1>
-        <p className="text-sm text-grey-600 mt-2">Your reference number is</p>
-        <div className="font-display-kpi text-blue-700 my-2 select-all">{done.reference}</div>
-        <p className="text-xs text-grey-600">Your employer will review it. You will get a notification when its status changes.</p>
-        <div className="flex gap-3 justify-center mt-6">
-          <Link to={`/applications/${appId}`} className="px-4 py-2 bg-blue-700 text-surface-white rounded-lg text-xs font-semibold uppercase">Track application</Link>
-          <Link to="/dashboard" className="px-4 py-2 border border-grey-300 rounded-lg text-xs font-semibold">Back to dashboard</Link>
-        </div>
-      </div>
+      <Page width="max-w-xl">
+        <Card className="text-center py-10 px-6">
+          <span className="mx-auto w-16 h-16 rounded-full bg-success-fill text-success-text flex items-center justify-center"><Icon name="check_circle" filled className="text-[40px]" /></span>
+          <h1 className="text-2xl font-semibold mt-4">Application submitted</h1>
+          <p className="text-sm text-grey-600 mt-2">Your reference number</p>
+          <div className="text-2xl font-mono font-semibold text-blue-700 mt-1 select-all">{done.reference}</div>
+          <p className="text-sm text-grey-600 mt-4 max-w-sm mx-auto">Your HR team will review it. You'll get a notification each time its status changes.</p>
+          <div className="flex flex-col sm:flex-row gap-2 justify-center mt-6">
+            <Button icon="timeline" to={`/applications/${appId}`}>Track application</Button>
+            <Button variant="secondary" to="/dashboard">Back to home</Button>
+          </div>
+        </Card>
+      </Page>
     );
   }
 
   const unverified = profile && !profile.employment_verified;
-  const docByType = (t) => docs.filter((d) => d.document_type === t);
+  const docsOf = (t) => docs.filter((d) => d.document_type === t);
+  const set = (setter, k, transform = (v) => v) => (e) => setter((x) => ({ ...x, [k]: transform(e.target.value) }));
+  const emiGuess = previewEmi(loan.loan_amount, loan.loan_tenure_months);
 
   return (
-    <div className="max-w-3xl mx-auto w-full px-6 py-8">
-      <div className="mb-6">
-        <h1 className="font-headline-md text-ink-900">{routeId ? 'Continue your application' : 'New loan application'}</h1>
-        {reference && <p className="text-xs text-grey-600 mt-1">Reference {reference} · saved as a draft</p>}
+    <Page width="max-w-6xl">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+        <div>
+          <div className="text-[11px] font-semibold uppercase tracking-wider text-grey-600">{status === 'more_information_required' ? 'Update requested by HR' : routeId ? 'Draft application' : 'New application'}</div>
+          <h1 className="text-2xl font-semibold tracking-tight mt-1">Loan application</h1>
+          {reference && <p className="text-sm text-grey-600 mt-1">Reference <span className="font-mono">{reference}</span> · changes are saved as you go</p>}
+        </div>
+        <span className="text-sm text-grey-600">Step {step} of {STEPS.length}</span>
       </div>
 
-      {/* progress */}
-      <ol className="flex items-center gap-1 mb-6 overflow-x-auto" aria-label="Progress">
-        {STEPS.map((label, i) => {
-          const n = i + 1;
-          const reachable = n < step;
-          return (
-            <li key={label} className="flex items-center gap-1 shrink-0" aria-current={n === step ? 'step' : undefined}>
-              <button type="button" disabled={!reachable} onClick={() => { clearErrors(); setStep(n); }}
-                className={`flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[11px] font-semibold ${n === step ? 'bg-blue-700 text-surface-white' : reachable ? 'bg-success-fill text-success-text' : 'bg-grey-100 text-grey-600'}`}>
-                <span className="w-4 h-4 rounded-full bg-white/30 flex items-center justify-center text-[10px]">{reachable ? '✓' : n}</span>{label}
-              </button>
-              {n < STEPS.length && <span className="text-grey-300">›</span>}
-            </li>
-          );
-        })}
-      </ol>
+      {/* mobile progress */}
+      <div className="lg:hidden h-1.5 rounded-full bg-grey-200 overflow-hidden"><div className="h-full bg-blue-700 transition-all" style={{ width: `${(step / STEPS.length) * 100}%` }} /></div>
 
-      {unverified && (
-        <div role="status" className="mb-4 bg-warning-fill text-warning-text text-xs p-3 rounded-lg">
-          Your employment has not been verified by your HR team yet. You can prepare this application, but you will not be able to submit it until HR verifies you.
-        </div>
-      )}
-      {banner && <div role="alert" className="mb-4 bg-danger-fill text-danger-text text-xs p-3 rounded-lg">{banner}</div>}
+      <div className="grid grid-cols-1 lg:grid-cols-[240px_1fr] gap-6 items-start">
+        <nav aria-label="Application steps" className="hidden lg:block lg:sticky lg:top-20">
+          <ol className="space-y-1">
+            {STEPS.map((s, i) => {
+              const n = i + 1;
+              const reachable = n <= maxStep && n !== step;
+              const complete = n < maxStep || (n < step);
+              return (
+                <li key={s.title}>
+                  <button type="button" disabled={!reachable || busy} onClick={() => goTo(n)} aria-current={n === step ? 'step' : undefined}
+                    className={`w-full flex items-center gap-3 px-3 h-11 rounded-lg text-sm text-left transition-colors ${n === step ? 'bg-white shadow-sm ring-1 ring-grey-300 font-semibold text-ink-900' : reachable ? 'text-ink-700 hover:bg-white/70 cursor-pointer' : 'text-grey-500'}`}>
+                    <span className={`w-7 h-7 rounded-full flex items-center justify-center text-xs shrink-0 ${n === step ? 'bg-blue-700 text-white' : complete ? 'bg-success-fill text-success-text' : 'bg-grey-200 text-grey-600'}`}>
+                      {complete && n !== step ? <Icon name="check" className="text-[16px]" /> : n}
+                    </span>
+                    {s.title}
+                  </button>
+                </li>
+              );
+            })}
+          </ol>
+        </nav>
 
-      <div className="bg-surface-white rounded-xl border border-grey-300 shadow-sm p-6 space-y-4">
-        {step === 1 && (
-          <>
-            <h2 className="font-title-sm text-ink-900">Personal information</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Full name"><input className={inputCls()} value={profile?.full_name || ''} disabled /></Field>
-              <Field label="Email"><input className={inputCls()} value={profile?.email || ''} disabled /></Field>
-              <Field label="Phone *" error={errors.phone}><input className={inputCls(errors.phone)} value={personal.phone} onChange={(e) => setPersonal((p) => ({ ...p, phone: e.target.value }))} /></Field>
-              <Field label="Date of birth *" error={errors.date_of_birth}><input type="date" className={inputCls(errors.date_of_birth)} value={personal.date_of_birth} onChange={(e) => setPersonal((p) => ({ ...p, date_of_birth: e.target.value }))} /></Field>
-              <div className="sm:col-span-2"><Field label="Address *" error={errors.address}><textarea rows={2} className={inputCls(errors.address)} value={personal.address} onChange={(e) => setPersonal((p) => ({ ...p, address: e.target.value }))} /></Field></div>
-              <Field label="PAN *" error={errors.pan_number} hint="Used only to process your application"><input className={inputCls(errors.pan_number)} value={personal.pan_number} maxLength={10} onChange={(e) => setPersonal((p) => ({ ...p, pan_number: e.target.value.toUpperCase() }))} /></Field>
+        <div className="space-y-4 min-w-0">
+          {unverified && <Alert tone="warning" title="Employment not yet verified">You can prepare this application now, but you can submit it only after your HR team verifies your employment.</Alert>}
+          {status === 'more_information_required' && <Alert tone="warning">HR asked for more information. Update the relevant details, then resubmit on the last step.</Alert>}
+          {banner && <Alert tone="danger" onClose={() => setBanner('')}>{banner}</Alert>}
+
+          <Card className="p-6">
+            <div className="flex items-center gap-3 mb-6">
+              <span className="w-10 h-10 rounded-lg bg-blue-50 text-blue-700 flex items-center justify-center"><Icon name={STEPS[step - 1].icon} className="text-[22px]" /></span>
+              <h2 className="text-lg font-semibold">{STEPS[step - 1].title}</h2>
             </div>
-          </>
-        )}
 
-        {step === 2 && (
-          <>
-            <h2 className="font-title-sm text-ink-900">Employment information</h2>
-            <p className="text-xs text-grey-600">This comes from your employer's records and can only be changed by your HR team.</p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              {[['Employer', profile?.company?.name], ['Employee ID', profile?.employee_id], ['Department', profile?.department], ['Designation', profile?.designation],
-                ['Date of joining', profile?.date_of_joining ? new Date(profile.date_of_joining).toLocaleDateString('en-IN') : null], ['Monthly salary on record', profile?.monthly_salary ? inr(profile.monthly_salary) : null]].map(([k, v]) => (
-                <Field key={k} label={k}><input className={inputCls()} value={v || 'Not on record'} disabled /></Field>
-              ))}
-            </div>
-            <div className={`text-xs p-3 rounded-lg ${profile?.employment_verified ? 'bg-success-fill text-success-text' : 'bg-warning-fill text-warning-text'}`}>
-              {profile?.employment_verified ? 'Employment verified by your HR team.' : 'Employment verification pending with your HR team.'}
-            </div>
-          </>
-        )}
+            {step === 1 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <TextField label="Full name" value={profile?.full_name || ''} disabled hint="From your account" />
+                <TextField label="Email" value={profile?.email || ''} disabled hint="From your account" />
+                <TextField label="Mobile number" required type="tel" autoComplete="tel" value={personal.phone} onChange={set(setPersonal, 'phone')} error={errors.phone} />
+                <TextField label="Date of birth" required type="date" max={new Date().toISOString().slice(0, 10)} value={personal.date_of_birth} onChange={set(setPersonal, 'date_of_birth')} error={errors.date_of_birth} />
+                <TextArea className="sm:col-span-2" label="Current address" required rows={2} value={personal.address} onChange={set(setPersonal, 'address')} error={errors.address} />
+                <TextField label="PAN" required maxLength={10} value={personal.pan_number} onChange={set(setPersonal, 'pan_number', (v) => v.toUpperCase().replace(/\s/g, ''))} error={errors.pan_number} hint="Used only to process your application" />
+              </div>
+            )}
 
-        {step === 3 && (
-          <>
-            <h2 className="font-title-sm text-ink-900">Loan requirements</h2>
-            {elig && (
-              <div role="note" className="text-xs bg-blue-50 border border-blue-200 rounded-lg p-3 text-ink-900">
-                {!elig.configured ? 'Your employer has not set limits. They review every request individually.' : (
-                  <ul className="space-y-0.5">
-                    {elig.max_eligible_amount != null && <li>You can request up to <strong>{inr(elig.max_eligible_amount)}</strong>{elig.salary_multiple != null ? ` (${elig.salary_multiple} × your monthly salary on record)` : ''}.</li>}
-                    {elig.salary_missing && <li className="text-warning-text">Your monthly salary is not on record, so your limit cannot be calculated. Ask your HR team to add it.</li>}
-                    {elig.min_amount != null && <li>Minimum amount: {inr(elig.min_amount)}.</li>}
-                    {elig.max_tenure_months != null && <li>Maximum tenure: {elig.max_tenure_months} months.</li>}
-                  </ul>
+            {step === 2 && (
+              <div className="space-y-4">
+                <p className="text-sm text-grey-600">This comes from your employer's records. Only your HR team can change it.</p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {[['Employer', profile?.company?.name], ['Employee ID', profile?.employee_id], ['Department', profile?.department], ['Designation', profile?.designation],
+                    ['Date of joining', profile?.date_of_joining ? date(profile.date_of_joining) : null], ['Monthly salary on record', profile?.monthly_salary ? inr(profile.monthly_salary) : null]].map(([k, v]) => (
+                    <TextField key={k} label={k} value={v || 'Not on record'} disabled />
+                  ))}
+                </div>
+                {profile?.employment_verified
+                  ? <Alert tone="success">Your employment has been verified by HR.</Alert>
+                  : <Alert tone="warning">Verification is pending with your HR team.</Alert>}
+              </div>
+            )}
+
+            {step === 3 && (
+              <div className="space-y-5">
+                {elig && (
+                  <div className="rounded-lg bg-blue-50 ring-1 ring-blue-200 p-4 text-sm text-ink-900">
+                    <div className="font-semibold flex items-center gap-2 mb-1"><Icon name="policy" className="text-[18px] text-blue-700" />Your employer's limits</div>
+                    {!elig.configured ? <p className="text-ink-700">No limits have been set. HR reviews every request individually.</p> : (
+                      <ul className="space-y-0.5 text-ink-700">
+                        {elig.max_eligible_amount != null && <li>You can request up to <b>{inr(elig.max_eligible_amount)}</b>{elig.salary_multiple != null ? ` (${Number(elig.salary_multiple)} × your monthly salary)` : ''}.</li>}
+                        {elig.salary_missing && <li className="text-warning-text">Your salary is not on record, so your limit cannot be calculated yet. Ask HR to add it.</li>}
+                        {elig.min_amount != null && <li>Minimum amount: {inr(elig.min_amount)}.</li>}
+                        {elig.max_tenure_months != null && <li>Maximum tenure: {elig.max_tenure_months} months.</li>}
+                      </ul>
+                    )}
+                  </div>
+                )}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <TextField label="Amount needed" required prefix="₹" type="number" inputMode="numeric" min="1" step="1" value={loan.loan_amount} onChange={set(setLoan, 'loan_amount')} error={errors.loan_amount}
+                    hint={loan.loan_amount ? inr(loan.loan_amount) : undefined} />
+                  <TextField label="Repayment period (months)" required type="number" inputMode="numeric" min="1" max={elig?.max_tenure_months || 600} step="1" value={loan.loan_tenure_months} onChange={set(setLoan, 'loan_tenure_months')} error={errors.loan_tenure_months} />
+                  <TextArea className="sm:col-span-2" label="Purpose" required rows={2} maxLength={500} value={loan.loan_purpose} onChange={set(setLoan, 'loan_purpose')} error={errors.loan_purpose} placeholder="e.g. Medical expenses, home repairs, education fees" />
+                </div>
+                {emiGuess && (
+                  <div className="rounded-lg bg-grey-50 ring-1 ring-grey-200 p-4 flex items-center justify-between gap-4">
+                    <div className="text-sm text-ink-700">Illustrative monthly installment at 12% p.a.<div className="text-xs text-grey-600">Your actual rate and EMI are set by HR in the offer.</div></div>
+                    <div className="text-lg font-semibold tabular-nums">{inr(Math.round(emiGuess))}</div>
+                  </div>
                 )}
               </div>
             )}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Amount needed (₹) *" error={errors.loan_amount}><input type="number" min="1" className={inputCls(errors.loan_amount)} value={loan.loan_amount} onChange={(e) => setLoan((l) => ({ ...l, loan_amount: e.target.value }))} /></Field>
-              <Field label="Repayment tenure (months) *" error={errors.loan_tenure_months}><input type="number" min="1" max="600" className={inputCls(errors.loan_tenure_months)} value={loan.loan_tenure_months} onChange={(e) => setLoan((l) => ({ ...l, loan_tenure_months: e.target.value }))} /></Field>
-              <div className="sm:col-span-2"><Field label="Purpose *" error={errors.loan_purpose}><input className={inputCls(errors.loan_purpose)} value={loan.loan_purpose} maxLength={500} onChange={(e) => setLoan((l) => ({ ...l, loan_purpose: e.target.value }))} /></Field></div>
-            </div>
-            <p className="text-[11px] text-grey-600">These are the terms you are asking for. Any approved amount and rate are decided by your employer and shown separately once reviewed.</p>
-          </>
-        )}
 
-        {step === 4 && (
-          <>
-            <h2 className="font-title-sm text-ink-900">Financial information</h2>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <Field label="Monthly take-home income (₹) *" error={errors.monthly_income_declared}><input type="number" min="0" className={inputCls(errors.monthly_income_declared)} value={fin.monthly_income_declared} onChange={(e) => setFin((f) => ({ ...f, monthly_income_declared: e.target.value }))} /></Field>
-              <Field label="Existing monthly EMIs / obligations (₹)" error={errors.existing_monthly_obligations} hint="Leave blank if none"><input type="number" min="0" className={inputCls(errors.existing_monthly_obligations)} value={fin.existing_monthly_obligations} onChange={(e) => setFin((f) => ({ ...f, existing_monthly_obligations: e.target.value }))} /></Field>
-            </div>
-          </>
-        )}
+            {step === 4 && (
+              <div className="space-y-4">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <TextField label="Monthly take-home income" required prefix="₹" type="number" inputMode="numeric" min="1" value={fin.monthly_income_declared} onChange={set(setFin, 'monthly_income_declared')} error={errors.monthly_income_declared} />
+                  <TextField label="Existing EMIs and obligations per month" prefix="₹" type="number" inputMode="numeric" min="0" value={fin.existing_monthly_obligations} onChange={set(setFin, 'existing_monthly_obligations')} error={errors.existing_monthly_obligations} hint="Leave blank if you have none" />
+                </div>
+                <p className="text-xs text-grey-600">HR uses these figures to check that the repayment is affordable for you.</p>
+              </div>
+            )}
 
-        {step === 5 && (
-          <>
-            <h2 className="font-title-sm text-ink-900">Documents</h2>
-            <p className="text-xs text-grey-600">PDF, JPG or PNG, up to 5 MB each. Documents marked * are required.</p>
-            <div className="space-y-4">
-              {REQUIRED_DOCS.map((d) => (
-                <div key={d.type} className="border border-grey-300 rounded-lg p-3">
-                  <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <div className="text-xs font-semibold text-ink-900">{d.label}{d.required && ' *'}</div>
-                    <div className="flex items-center gap-2">
-                      <input type="file" accept=".pdf,.jpg,.jpeg,.png" ref={(el) => { fileRefs.current[d.type] = el; }} aria-label={`Choose file for ${d.label}`} className="text-xs max-w-[14rem]" />
-                      <button type="button" onClick={() => upload(d.type)} disabled={progress[d.type] !== undefined}
-                        className="px-3 py-1.5 bg-blue-700 text-surface-white rounded text-[11px] font-semibold disabled:opacity-50">Upload</button>
+            {step === 5 && (
+              <div className="space-y-3">
+                <p className="text-sm text-grey-600">PDF, JPG or PNG, up to {MAX_MB} MB each. Drag a file onto a box or choose one.</p>
+                {DOCS.map((d) => (
+                  <DocSlot key={d.type} doc={d} files={docsOf(d.type)} progress={progress[d.type]} error={errors[`doc_${d.type}`]} disabled={!appId}
+                    onPick={(f) => upload(d.type, f)} onRemove={removeDoc} />
+                ))}
+              </div>
+            )}
+
+            {step === 6 && (
+              <div className="space-y-4">
+                <div className="rounded-lg bg-grey-50 ring-1 ring-grey-200 p-5 text-sm leading-7 text-ink-900">{DECLARATION}</div>
+                <label className={`flex items-start gap-3 rounded-lg p-4 ring-1 cursor-pointer ${accepted ? 'ring-blue-600 bg-blue-50' : errors.declaration ? 'ring-danger-text' : 'ring-grey-300'}`}>
+                  <input type="checkbox" className="mt-0.5 w-4 h-4 accent-blue-700" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
+                  <span className="text-sm text-ink-900">I have read the declaration and agree to it.</span>
+                </label>
+                {errors.declaration && <p role="alert" className="text-xs text-danger-text">{errors.declaration}</p>}
+              </div>
+            )}
+
+            {step === 7 && (
+              <div className="space-y-4">
+                {problems.length > 0 && (
+                  <Alert tone="danger" title="A few things are still missing">
+                    <ul className="mt-1 space-y-1">
+                      {problems.map((p) => (
+                        <li key={p.field} className="flex items-center justify-between gap-3">{p.message}
+                          {p.field !== 'employment_verified' && <button type="button" className="font-semibold underline cursor-pointer" onClick={() => goTo(problemStep(p.field))}>Fix</button>}</li>
+                      ))}
+                    </ul>
+                  </Alert>
+                )}
+                {[
+                  ['Personal details', 1, [['Name', profile?.full_name], ['Mobile', personal.phone], ['Date of birth', date(personal.date_of_birth)], ['PAN', personal.pan_number], ['Address', personal.address]]],
+                  ['Loan request', 3, [['Amount', inr(loan.loan_amount)], ['Period', loan.loan_tenure_months ? `${loan.loan_tenure_months} months` : '—'], ['Purpose', loan.loan_purpose]]],
+                  ['Finances', 4, [['Monthly income', inr(fin.monthly_income_declared)], ['Existing obligations', fin.existing_monthly_obligations === '' ? 'None declared' : inr(fin.existing_monthly_obligations)]]],
+                  ['Documents', 5, docs.map((d) => [DOC_LABELS[d.document_type] || 'Document', d.original_name])],
+                  ['Declaration', 6, [['Accepted', accepted ? 'Yes' : 'No']]],
+                ].map(([title, n, rows]) => (
+                  <div key={title} className="rounded-lg ring-1 ring-grey-200 overflow-hidden">
+                    <div className="flex items-center justify-between px-4 py-2.5 bg-grey-50 border-b border-grey-200">
+                      <span className="text-sm font-semibold">{title}</span>
+                      <button type="button" className="text-sm font-medium text-blue-700 hover:underline cursor-pointer" onClick={() => goTo(n)}>Edit</button>
                     </div>
+                    <dl className="px-4 py-3 grid grid-cols-1 sm:grid-cols-[11rem_1fr] gap-x-4 gap-y-1.5 text-sm">
+                      {rows.length === 0 ? <dd className="text-grey-600">Nothing added yet</dd> : rows.map(([k, v], i) => (
+                        <div key={`${k}-${i}`} className="contents"><dt className="text-grey-600">{k}</dt><dd className="text-ink-900 break-words">{v || '—'}</dd></div>
+                      ))}
+                    </dl>
                   </div>
-                  {progress[d.type] !== undefined && (
-                    <div className="mt-2" role="progressbar" aria-valuenow={progress[d.type]} aria-valuemin={0} aria-valuemax={100}>
-                      <div className="h-1.5 bg-grey-100 rounded-full overflow-hidden"><div className="h-full bg-blue-600 transition-all" style={{ width: `${progress[d.type]}%` }} /></div>
-                      <span className="text-[10px] text-grey-600">Uploading {progress[d.type]}%</span>
-                    </div>
-                  )}
-                  {errors[`doc_${d.type}`] && <div role="alert" className="text-[11px] text-danger-text mt-1">{errors[`doc_${d.type}`]}</div>}
-                  {docByType(d.type).map((doc) => (
-                    <div key={doc.id} className="flex items-center justify-between mt-2 bg-grey-100 rounded px-3 py-1.5 text-xs">
-                      <span className="truncate">{doc.original_name}</span>
-                      <button type="button" onClick={() => removeDoc(doc)} className="text-danger-text hover:underline ml-3">Remove</button>
-                    </div>
-                  ))}
-                </div>
-              ))}
+                ))}
+              </div>
+            )}
+
+            {/* navigation */}
+            <div className="flex flex-col-reverse sm:flex-row sm:items-center justify-between gap-3 pt-6 mt-6 border-t border-grey-200">
+              <div className="flex gap-2">
+                <Button variant="secondary" icon="arrow_back" disabled={step === 1 || busy} onClick={() => goTo(step - 1)}>Back</Button>
+                {step < 7 && <Button variant="ghost" disabled={busy} onClick={saveAndExit}>Save & exit</Button>}
+              </div>
+              {step < 7
+                ? <Button iconRight="arrow_forward" loading={busy} onClick={next}>Save & continue</Button>
+                : <Button variant="success" icon="send" loading={busy} onClick={submit} disabled={unverified}>{status === 'draft' ? 'Submit application' : 'Resubmit application'}</Button>}
             </div>
-          </>
-        )}
-
-        {step === 6 && (
-          <>
-            <h2 className="font-title-sm text-ink-900">Declaration and consent</h2>
-            <p className="text-sm text-ink-900 bg-grey-100 rounded-lg p-4 leading-relaxed">{DECLARATION}</p>
-            <label className="flex items-start gap-2 text-xs text-ink-900">
-              <input type="checkbox" className="mt-0.5" checked={accepted} onChange={(e) => setAccepted(e.target.checked)} />
-              <span>I have read and agree to the declaration above.</span>
-            </label>
-            {errors.declaration && <div role="alert" className="text-[11px] text-danger-text">{errors.declaration}</div>}
-          </>
-        )}
-
-        {step === 7 && (
-          <>
-            <h2 className="font-title-sm text-ink-900">Review and submit</h2>
-            {problems.length > 0 && (
-              <div role="alert" className="bg-danger-fill text-danger-text text-xs p-3 rounded-lg">
-                <div className="font-semibold mb-1">A few things are still missing:</div>
-                <ul className="list-disc ml-4 space-y-0.5">
-                  {problems.map((p) => (
-                    <li key={p.field}>{p.message} <button type="button" className="underline" onClick={() => { clearErrors(); setStep(problemStep(p.field)); }}>Fix</button></li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            {[
-              ['Personal', 1, [['Name', profile?.full_name], ['Phone', personal.phone], ['Date of birth', personal.date_of_birth], ['PAN', personal.pan_number], ['Address', personal.address]]],
-              ['Loan', 3, [['Amount requested', inr(loan.loan_amount)], ['Tenure', loan.loan_tenure_months ? `${loan.loan_tenure_months} months` : '—'], ['Purpose', loan.loan_purpose]]],
-              ['Financial', 4, [['Monthly income', inr(fin.monthly_income_declared)], ['Existing obligations', fin.existing_monthly_obligations === '' ? 'None declared' : inr(fin.existing_monthly_obligations)]]],
-              ['Documents', 5, docs.map((d) => [REQUIRED_DOCS.find((x) => x.type === d.document_type)?.label || 'Other', d.original_name])],
-            ].map(([title, stepNo, rows]) => (
-              <div key={title} className="border border-grey-300 rounded-lg">
-                <div className="flex items-center justify-between px-3 py-2 bg-grey-100 rounded-t-lg">
-                  <span className="text-[11px] font-semibold uppercase text-grey-600">{title}</span>
-                  <button type="button" className="text-[11px] text-blue-700 underline" onClick={() => { clearErrors(); setStep(stepNo); }}>Edit</button>
-                </div>
-                <dl className="px-3 py-2 text-xs grid grid-cols-[10rem_1fr] gap-y-1">
-                  {rows.length === 0 ? <dd className="col-span-2 text-grey-600">Nothing added yet</dd> : rows.map(([k, v], i) => (<div key={`${k}-${i}`} className="contents"><dt className="text-grey-600">{k}</dt><dd className="text-ink-900 break-words">{v || '—'}</dd></div>))}
-                </dl>
-              </div>
-            ))}
-            <p className="text-[11px] text-grey-600">Declaration accepted: {accepted ? 'Yes' : 'No'}</p>
-          </>
-        )}
-
-        {/* navigation */}
-        <div className="flex items-center justify-between pt-4 border-t border-grey-300/70">
-          <div className="flex gap-2">
-            <button type="button" disabled={step === 1 || busy} onClick={() => { clearErrors(); setStep((s) => s - 1); }}
-              className="px-4 py-2 border border-grey-300 rounded-lg text-xs font-semibold disabled:opacity-40">Back</button>
-            {step < 7 && step !== 2 && step !== 5 && step !== 6 && (
-              <button type="button" disabled={busy} onClick={saveDraftAndExit} className="px-4 py-2 text-xs text-blue-700 underline disabled:opacity-40">Save draft & exit</button>
-            )}
-            {(step === 2 || step === 5 || step === 6) && appId && (
-              <button type="button" disabled={busy} onClick={() => navigate('/applications')} className="px-4 py-2 text-xs text-blue-700 underline disabled:opacity-40">Exit (draft is saved)</button>
-            )}
-          </div>
-          {step < 7 ? (
-            <button type="button" disabled={busy} onClick={next} className="px-6 py-2 bg-blue-700 hover:bg-navy-900 text-surface-white rounded-lg text-xs font-semibold uppercase disabled:opacity-50">
-              {busy ? 'Saving...' : 'Save & continue'}
-            </button>
-          ) : (
-            <button type="button" disabled={busy} onClick={() => window.confirm('Submit this application? You will not be able to edit it afterwards unless your employer asks for more information.') && submit()}
-              className="px-6 py-2 bg-success-text text-surface-white rounded-lg text-xs font-semibold uppercase disabled:opacity-50">
-              {busy ? 'Submitting...' : 'Submit application'}
-            </button>
-          )}
+            {step === 7 && unverified && <p className="text-xs text-warning-text mt-2 text-right">Submission unlocks once HR verifies your employment.</p>}
+          </Card>
         </div>
       </div>
-    </div>
+    </Page>
   );
 }
