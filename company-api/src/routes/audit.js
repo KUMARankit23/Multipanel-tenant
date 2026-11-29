@@ -28,11 +28,15 @@ router.get('/', async (req, res) => {
 
   try {
     const result = await pool.query(
-      `SELECT id, actor_id, actor_role, action, resource_type, resource_id, detail,
-              detail AS changes_json, outcome, correlation_id, ip_address, created_at
-         FROM audit_log
-        WHERE ${where}
-        ORDER BY created_at DESC
+      `SELECT l.id, l.actor_id, l.actor_role, l.action, l.resource_type, l.resource_id, l.detail,
+              l.detail AS changes_json, l.outcome, l.correlation_id, l.ip_address, l.created_at,
+              COALESCE(u.full_name, c.full_name) AS actor_name,
+              COALESCE(u.email, c.email) AS actor_email
+         FROM audit_log l
+         LEFT JOIN users u ON l.actor_role = 'corporate_hr' AND u.id = l.actor_id AND u.company_id = l.company_id
+         LEFT JOIN customers c ON l.actor_role = 'employee' AND c.id = l.actor_id AND c.company_id = l.company_id
+        WHERE ${where.replace(/\b(company_id|action|actor_role|outcome|created_at)\b/g, 'l.$1')}
+        ORDER BY l.created_at DESC
         LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
       [...params, limit, offset]
     );
