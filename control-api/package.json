@@ -7,7 +7,8 @@
     "start": "node src/index.js",
     "dev": "nodemon src/index.js",
     "migrate": "node src/db/run-migrations.js",
-    "create-super-admin": "node src/db/create-super-admin.js"
+    "create-super-admin": "node src/db/create-super-admin.js",
+    "register-company": "node src/db/register-company.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",

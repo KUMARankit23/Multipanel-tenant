@@ -206,6 +206,8 @@ function writeEnvFile(row, dbPassword, jwtSecret) {
     `UPLOAD_DIR=./uploads/${row.company_key}`,
     `ALLOWED_ORIGINS=${WEB_ORIGIN}`,
     `NODE_ENV=${process.env.COMPANY_API_NODE_ENV || process.env.NODE_ENV || 'development'}`,
+    // Lets the control plane pull aggregate-only metrics (GET /internal/metrics). Omitted when not configured.
+    ...(process.env.INTERNAL_METRICS_KEY ? [`INTERNAL_METRICS_KEY=${process.env.INTERNAL_METRICS_KEY}`] : []),
     ''
   ];
   const target = path.join(COMPANY_API_DIR, row.env_file);

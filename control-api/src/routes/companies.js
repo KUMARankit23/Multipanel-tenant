@@ -23,7 +23,9 @@ const handle = (res, err, context) =>
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const DOMAIN_RE = /^(?=.{3,253}$)([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/;
+// A host name: one or more dot-separated labels of letters, numbers and hyphens (e.g. acme.example.com, or just acme).
+const DOMAIN_RE = /^(?=.{3,253}$)[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$/;
+const DOMAIN_HELP = 'domain may contain only letters, numbers, hyphens and dots, with no spaces (for example acme.example.com or acme)';
 
 router.param('id', (req, res, next, id) => (UUID_RE.test(id) ? next() : fail(res, 404, 'NOT_FOUND', 'Company not found')));
 
@@ -94,7 +96,7 @@ router.post('/', async (req, res) => {
   const adminEmail = typeof req.body?.admin_email === 'string' ? req.body.admin_email.toLowerCase().trim() : '';
 
   if (name.length < 2 || name.length > 120) return fail(res, 400, 'VALIDATION_ERROR', 'name must be 2-120 characters');
-  if (!DOMAIN_RE.test(domain)) return fail(res, 400, 'VALIDATION_ERROR', 'domain must be a valid host name, e.g. acme.example.com');
+  if (!DOMAIN_RE.test(domain)) return fail(res, 400, 'VALIDATION_ERROR', DOMAIN_HELP);
   if (adminEmail.length > 255 || !EMAIL_RE.test(adminEmail)) return fail(res, 400, 'VALIDATION_ERROR', 'admin_email must be a valid email address');
 
   const companyKey = `company_${crypto.randomBytes(4).toString('hex')}`;
@@ -152,6 +154,18 @@ router.get('/:id/health', async (req, res) => {
   }
 });
 
+// POST /api/companies/:id/refresh — probe this company's API and pull fresh aggregate figures
+router.post('/:id/refresh', async (req, res) => {
+  try {
+    const found = await pool.query('SELECT * FROM companies WHERE id = $1', [req.params.id]);
+    if (!found.rows[0]) return fail(res, 404, 'NOT_FOUND', 'Company not found');
+    if (!found.rows[0].api_url) return fail(res, 409, 'NO_API', 'This company has no API registered');
+    ok(res, await require('../services/metrics').refreshCompany(found.rows[0]));
+  } catch (err) {
+    serverError(res, err, 'Company refresh error');
+  }
+});
+
 // POST /api/companies/:id/admin/reset — issue a new one-time temporary password for the initial HR admin
 router.post('/:id/admin/reset', async (req, res) => {
   try {
@@ -170,7 +184,7 @@ router.patch('/:id', async (req, res) => {
   const adminEmail = body.admin_email === undefined ? null : String(body.admin_email).toLowerCase().trim();
 
   if (name !== null && (name.length < 2 || name.length > 120)) return fail(res, 400, 'VALIDATION_ERROR', 'name must be 2-120 characters');
-  if (domain !== null && !DOMAIN_RE.test(domain)) return fail(res, 400, 'VALIDATION_ERROR', 'domain must be a valid host name');
+  if (domain !== null && !DOMAIN_RE.test(domain)) return fail(res, 400, 'VALIDATION_ERROR', DOMAIN_HELP);
   if (adminEmail !== null && !EMAIL_RE.test(adminEmail)) return fail(res, 400, 'VALIDATION_ERROR', 'admin_email must be a valid email address');
 
   try {
